@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 775 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 785 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -539,6 +539,27 @@ quatro pontos em que os relatórios discordavam do resto da ferramenta:
   total, na mesma tabela. Agora todas dividem pelos meses da janela.
 - **Ganhos e gastos**, num período sem nada recebido, mostrava porcentagens absurdas. Sem o
   que entrou não há peso a medir, e a coluna mostra um traço.
+
+## A atrasada e a do mês, numa linha só
+
+Com as atrasadas trazidas para o mês, a mesma mensalidade aparecia duas vezes: a de novembro,
+pendente, e a de dezembro. Dois itens de 60 que o olho precisa encontrar e somar, em vez de
+uma pendência de 120 dita com todas as letras.
+
+Com **Juntar a atrasada com a do mês** ligado (o padrão), a conta fixa ou o parcelamento que
+tem pendência vira uma linha: a soma dos meses, de quais meses ela é ("nov + dez/2026") e
+quantos estão pendentes. Pendência é o que já venceu **ou** o que é de mês anterior — a
+conta de novembro remarcada para dezembro não está atrasada, mas continua sendo de novembro.
+
+- Só junta o que é **da mesma série**. Dois boletos avulsos de mesmo nome são duas dívidas, e
+  juntá-los esconderia uma delas.
+- Série **em dia** continua mês a mês: sem pendência, cada linha é um vencimento diferente.
+- Os **totais não mudam**: juntar muda o desenho, nunca as contas.
+- A linha juntada age sobre a **mais antiga**, que é a que pede atenção. Ao marcar como paga,
+  a ferramenta pergunta: só a mais antiga, ou todas — uma janela por mês, porque cada mês é
+  um pagamento próprio, com a data e a conta em que de fato saiu.
+
+Desligada a opção, a lista volta a mostrar mês a mês.
 
 ## O que entrou é o que caiu
 

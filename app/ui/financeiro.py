@@ -1,6 +1,7 @@
 """Contas a pagar e a receber, com registro automático do pagamento."""
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from datetime import date, timedelta
 from tkinter import messagebox, ttk
@@ -233,6 +234,15 @@ class Financeiro(ttk.Frame):
         ttk.Checkbutton(totais, text="Trazer as atrasadas dos meses anteriores",
                         variable=self.var_atrasadas, command=self.recarregar,
                         style="Superficie.TCheckbutton").pack(side="right")
+        # A mesma conta atrasada e a do mês, numa linha só: o Spotify de
+        # novembro e o de dezembro são uma pendência de 47,80, não dois itens
+        # de 23,90 que o olho precisa somar.
+        self.var_juntar = tk.BooleanVar(value=True)
+        ttk.Checkbutton(totais, text="Juntar a atrasada com a do mês",
+                        variable=self.var_juntar, command=self.recarregar,
+                        style="Superficie.TCheckbutton").pack(side="right", padx=(0, 16))
+        # Linha exibida -> títulos que ela representa, do mais antigo ao mais novo.
+        self._grupos: dict[str, list[int]] = {}
 
         # Segunda linha: o dinheiro que existe para pagar o que está na lista.
         # A lista sozinha diz quanto se deve, não se dá para pagar.
@@ -405,6 +415,10 @@ class Financeiro(ttk.Frame):
         # Guardadas para o rodapé contar o dinheiro sobre exatamente o que a
         # tela está mostrando — e não sobre uma consulta paralela.
         linhas = []
+        # O que vai para a tabela. Separado de ``linhas`` porque juntar a
+        # atrasada com a do mês muda o desenho, nunca as contas: os totais
+        # continuam somando título por título.
+        exibir: list[dict] = []
         # Ao olhar o mês atual ou um futuro, o que ficou sem pagar antes vem junto:
         # a conta atrasada não some da lista só porque o mês virou.
         trazer = (self.var_atrasadas.get() and not self._so_vencidas
@@ -473,15 +487,30 @@ class Financeiro(ttk.Frame):
                     tags = tags + ("destaque",)
 
             linhas.append(t)
-            self.tabela.inserir(
-                (services.para_br(t["vencimento"]), mes_ref, situacao, quem,
-                 t["descricao"], t["conta_pagamento_nome"] or "— não definida —",
-                 self._texto_pagamento(t),
-                 t["conta_nome"] or "",
-                 services.moeda(t["valor"]), real,
-                 services.moeda(t["valor_atualizado"]) if encargos > 0.005 else "—",
-                 services.para_br(t["liquidado_em"])),
-                iid=t["id"], tags=tags)
+            # Pendência é o que já venceu ou o que é de um mês anterior ao que
+            # se está olhando — inclusive a conta de outubro remarcada para
+            # hoje: ela não está atrasada, mas continua sendo de outubro.
+            de_antes = t["status"] == "ABERTO" and competencia < desde[:7]
+            exibir.append({
+                "titulo": t,
+                "atrasada": vencido or carregada,
+                "pendente": vencido or carregada or de_antes,
+                "tags": tags,
+                "valores": [
+                    services.para_br(t["vencimento"]), mes_ref, situacao, quem,
+                    t["descricao"], t["conta_pagamento_nome"] or "— não definida —",
+                    self._texto_pagamento(t),
+                    t["conta_nome"] or "",
+                    services.moeda(t["valor"]), real,
+                    services.moeda(t["valor_atualizado"]) if encargos > 0.005 else "—",
+                    services.para_br(t["liquidado_em"])],
+            })
+
+        self._grupos = {}
+        if self.var_juntar.get():
+            exibir = self._juntar_pendencias(exibir)
+        for item in exibir:
+            self.tabela.inserir(item["valores"], iid=item["titulo"]["id"], tags=item["tags"])
         self.tabela.finalizar()
         if selecionada_antes and self.tabela.tree.exists(selecionada_antes):
             self.tabela.tree.selection_set(selecionada_antes)
@@ -526,6 +555,80 @@ class Financeiro(ttk.Frame):
             else CORES["perigo"])
         self._mostrar_caixa(linhas)
         self.faixa.recarregar()
+
+    @staticmethod
+    def _chave_da_serie(titulo) -> tuple | None:
+        """Qual série este título continua, quando continua alguma.
+
+        Só conta fixa e parcelamento formam série: são a mesma obrigação mês
+        após mês. Dois boletos avulsos com o mesmo nome são duas dívidas, e
+        juntá-los esconderia uma delas.
+        """
+        if titulo["status"] != "ABERTO" or not titulo["recorrencia_id"]:
+            return None
+        return (titulo["tipo"], titulo["recorrencia_id"])
+
+    def _juntar_pendencias(self, exibir: list[dict]) -> list[dict]:
+        """Une, numa linha, a conta atrasada e os meses seguintes da mesma série.
+
+        Só junta quando há pendência — atraso, ou conta de mês anterior ainda
+        em aberto: a série em dia continua mês a mês, porque aí cada linha é
+        um vencimento diferente e nenhum está pendente. A
+        linha juntada ocupa o lugar da mais antiga, que é a que pede atenção, e
+        as ações da tela agem sobre ela.
+        """
+        series: dict[tuple, list[dict]] = {}
+        for item in exibir:
+            chave = self._chave_da_serie(item["titulo"])
+            if chave is not None:
+                series.setdefault(chave, []).append(item)
+
+        juntar = {chave: sorted(itens, key=lambda i: (i["titulo"]["vencimento"],
+                                                       i["titulo"]["id"]))
+                  for chave, itens in series.items()
+                  if len(itens) > 1 and any(i["pendente"] for i in itens)}
+        if not juntar:
+            return exibir
+
+        saida = []
+        for item in exibir:
+            chave = self._chave_da_serie(item["titulo"])
+            if chave not in juntar:
+                saida.append(item)
+                continue
+            membros = juntar[chave]
+            if item is not membros[0]:
+                continue          # já está dentro da linha do mais antigo
+            saida.append(self._linha_juntada(membros))
+        return saida
+
+    def _linha_juntada(self, membros: list[dict]) -> dict:
+        titulos = [m["titulo"] for m in membros]
+        primeiro = titulos[0]
+        pendentes = sum(1 for m in membros if m["pendente"])
+        alguma_vencida = any(m["atrasada"] for m in membros)
+        total = round(sum(float(t["valor"]) for t in titulos), 2)
+        com_juros = round(sum(float(t["valor_atualizado"]) for t in titulos), 2)
+
+        meses = [services.mes_curto(t["competencia"] or t["vencimento"][:7]) for t in titulos]
+        anos = {m[-4:] for m in meses}
+        referencia = (" + ".join(m[:3] for m in meses) + "/" + anos.pop()
+                      if len(anos) == 1 else " + ".join(meses))
+
+        nome = re.sub(r"\s*\(\d+/\d+\)\s*$", "", primeiro["descricao"])
+        quantos = len(titulos)
+        self._grupos[str(primeiro["id"])] = [t["id"] for t in titulos]
+
+        valores = list(membros[0]["valores"])
+        valores[1] = referencia
+        valores[2] = (f"{pendentes} pendente(s) de {quantos}" if pendentes < quantos
+                      else f"{quantos} pendentes")
+        valores[4] = f"{nome}  —  {quantos} meses juntos"
+        valores[8] = services.moeda(total)
+        valores[10] = services.moeda(com_juros) if com_juros - total > 0.005 else "—"
+        return {"titulo": primeiro, "atrasada": alguma_vencida, "pendente": True,
+                "tags": ("vencido",) if alguma_vencida else ("destaque",),
+                "valores": valores}
 
     def abrir_por_conta(self) -> None:
         """A visão conta a conta do que está na lista."""
@@ -746,7 +849,47 @@ class Financeiro(ttk.Frame):
         if self._status_selecionado() == "CANCELADO":
             messagebox.showinfo("Marcar como pago", "Esta conta está cancelada.", parent=self)
             return
+        juntos = self._grupos.get(str(titulo_id), [])
+        if len(juntos) > 1:
+            titulos = [services.obter_titulo(i) for i in juntos]
+            total = round(sum(float(t["valor"]) for t in titulos), 2)
+            primeiro = titulos[0]
+            escolha = perguntas.escolher(
+                self, "Marcar como pago",
+                f"Esta linha junta {len(juntos)} meses de"
+                f" '{primeiro['descricao']}', somando {services.moeda(total)}.",
+                [("Pagar só a mais antiga",
+                  f"{services.mes_curto(primeiro['competencia'] or primeiro['vencimento'][:7])},"
+                  f" {services.moeda(primeiro['valor'])}. As outras continuam na lista.",
+                  "uma"),
+                 (f"Pagar as {len(juntos)} agora",
+                  "Uma janela por mês, na ordem, para conferir conta e data de cada"
+                  " pagamento. Fechar uma janela interrompe as seguintes.", "todas")])
+            if escolha is None:
+                return
+            if escolha == "todas":
+                self._pagar_em_sequencia(list(juntos))
+                return
         DialogoBaixa(self, titulo_id, lambda: self._apos_pagar(titulo_id))
+
+    def _pagar_em_sequencia(self, ids: list[int]) -> None:
+        """Abre o pagamento de cada título, um depois do outro.
+
+        Um por vez, e não um pagamento único: cada mês é um lançamento próprio,
+        com a data e a conta em que de fato saiu. Somá-los num só apagaria do
+        histórico qual mês foi pago quando.
+        """
+        if not ids:
+            return
+        atual, resto = ids[0], ids[1:]
+
+        def seguinte() -> None:
+            self._apos_pagar(atual)
+            titulo = services.obter_titulo(atual)
+            if titulo is not None and titulo["status"] == "QUITADO" and resto:
+                self.after(50, lambda: self._pagar_em_sequencia(resto))
+
+        DialogoBaixa(self, atual, seguinte)
 
     def _apos_pagar(self, titulo_id: int) -> None:
         self._apos()
