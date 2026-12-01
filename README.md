@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 785 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 793 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -556,8 +556,10 @@ conta de novembro remarcada para dezembro não está atrasada, mas continua send
 - Série **em dia** continua mês a mês: sem pendência, cada linha é um vencimento diferente.
 - Os **totais não mudam**: juntar muda o desenho, nunca as contas.
 - A linha juntada age sobre a **mais antiga**, que é a que pede atenção. Ao marcar como paga,
-  a ferramenta pergunta: só a mais antiga, ou todas — uma janela por mês, porque cada mês é
-  um pagamento próprio, com a data e a conta em que de fato saiu.
+  a ferramenta lista os meses, cada um com valor e vencimento, e você **marca quais está
+  pagando** (a mais antiga já vem marcada). Abre uma janela por mês marcado, porque cada
+  mês é um pagamento próprio, com a data e a conta em que de fato saiu — e cada janela diz
+  qual é: "Pagamento 1 de 2 · Mês nov/2026 · vence 01/11/2026".
 
 Desligada a opção, a lista volta a mostrar mês a mês.
 

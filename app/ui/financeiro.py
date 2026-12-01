@@ -853,26 +853,40 @@ class Financeiro(ttk.Frame):
         if len(juntos) > 1:
             titulos = [services.obter_titulo(i) for i in juntos]
             total = round(sum(float(t["valor"]) for t in titulos), 2)
-            primeiro = titulos[0]
-            escolha = perguntas.escolher(
+            por_id = {t["id"]: t for t in titulos}
+            hoje = services.hoje_iso()
+
+            def item(t: dict, marcado: bool) -> tuple:
+                mes = services.mes_curto(t["competencia"] or t["vencimento"][:7])
+                vencida = t["vencimento"] < hoje
+                return (f"{mes}  —  {services.moeda(t['valor'])}",
+                        f"Vence {services.para_br(t['vencimento'])}"
+                        + ("  ·  já venceu" if vencida else ""),
+                        t["id"], marcado)
+
+            def resumo(ids: list) -> str:
+                soma = round(sum(float(por_id[i]["valor"]) for i in ids), 2)
+                return (f"Vai pagar {len(ids)} de {len(titulos)}:"
+                        f" {services.moeda(soma)}")
+
+            escolhidos = perguntas.marcar(
                 self, "Marcar como pago",
                 f"Esta linha junta {len(juntos)} meses de"
-                f" '{primeiro['descricao']}', somando {services.moeda(total)}.",
-                [("Pagar só a mais antiga",
-                  f"{services.mes_curto(primeiro['competencia'] or primeiro['vencimento'][:7])},"
-                  f" {services.moeda(primeiro['valor'])}. As outras continuam na lista.",
-                  "uma"),
-                 (f"Pagar as {len(juntos)} agora",
-                  "Uma janela por mês, na ordem, para conferir conta e data de cada"
-                  " pagamento. Fechar uma janela interrompe as seguintes.", "todas")])
-            if escolha is None:
+                f" '{titulos[0]['descricao']}', somando {services.moeda(total)}."
+                " Marque quais você está pagando.",
+                [item(t, n == 0) for n, t in enumerate(titulos)],
+                detalhe="Abre uma janela por mês marcado, na ordem, para conferir a"
+                        " conta e a data de cada pagamento. Fechar uma janela"
+                        " interrompe as seguintes.",
+                resumo=resumo)
+            if not escolhidos:
                 return
-            if escolha == "todas":
-                self._pagar_em_sequencia(list(juntos))
-                return
+            self._pagar_em_sequencia([i for i in juntos if i in escolhidos])
+            return
         DialogoBaixa(self, titulo_id, lambda: self._apos_pagar(titulo_id))
 
-    def _pagar_em_sequencia(self, ids: list[int]) -> None:
+    def _pagar_em_sequencia(self, ids: list[int], _posicao: int = 1,
+                            _total: int | None = None) -> None:
         """Abre o pagamento de cada título, um depois do outro.
 
         Um por vez, e não um pagamento único: cada mês é um lançamento próprio,
@@ -881,15 +895,17 @@ class Financeiro(ttk.Frame):
         """
         if not ids:
             return
+        total = _total or len(ids)
         atual, resto = ids[0], ids[1:]
 
         def seguinte() -> None:
             self._apos_pagar(atual)
             titulo = services.obter_titulo(atual)
             if titulo is not None and titulo["status"] == "QUITADO" and resto:
-                self.after(50, lambda: self._pagar_em_sequencia(resto))
+                self.after(50, lambda: self._pagar_em_sequencia(resto, _posicao + 1, total))
 
-        DialogoBaixa(self, atual, seguinte)
+        DialogoBaixa(self, atual, seguinte,
+                     posicao=(_posicao, total) if total > 1 else None)
 
     def _apos_pagar(self, titulo_id: int) -> None:
         self._apos()
@@ -3180,14 +3196,18 @@ class JanelaParcelas(tk.Toplevel):
 
 # --------------------------------------------------------------------------- #
 class DialogoBaixa(tk.Toplevel):
-    def __init__(self, master, titulo_id: int, ao_salvar):
+    def __init__(self, master, titulo_id: int, ao_salvar,
+                 posicao: tuple[int, int] | None = None):
         super().__init__(master)
         self.transient(master.winfo_toplevel())
         self.titulo_id = titulo_id
         self.ao_salvar = ao_salvar
         self.titulo = db.query_one("SELECT * FROM titulo WHERE id = ?", (titulo_id,))
         pagar = self.titulo["tipo"] == "PAGAR"
-        self.title("Marcar como pago" if pagar else "Marcar como recebido")
+        titulo_janela = "Marcar como pago" if pagar else "Marcar como recebido"
+        if posicao:
+            titulo_janela += f" — {posicao[0]} de {posicao[1]}"
+        self.title(titulo_janela)
         self.configure(bg=CORES["fundo"])
         self.resizable(False, False)
 
@@ -3201,6 +3221,17 @@ class DialogoBaixa(tk.Toplevel):
         resumo = f"{self.titulo['descricao']} — {services.moeda(self.titulo['valor'])}"
         tk.Label(topo, text=resumo, bg=CORES["superficie"], fg=CORES["texto_suave"],
                  font=(FONTE, 11), anchor="w").pack(fill="x", pady=(4, 0))
+        # Qual mês é este, sem margem para dúvida — principalmente quando a
+        # pessoa paga vários meses da mesma conta em sequência.
+        competencia = self.titulo["competencia"] or self.titulo["vencimento"][:7]
+        identificacao = (f"Mês {services.mes_curto(competencia)}"
+                         f"  ·  vence {services.para_br(self.titulo['vencimento'])}")
+        if posicao:
+            identificacao = f"Pagamento {posicao[0]} de {posicao[1]}  ·  " + identificacao
+        self.lbl_identificacao = tk.Label(topo, text=identificacao, bg=CORES["superficie"],
+                                          fg=CORES["primaria"],
+                                          font=(FONTE, 11, "bold"), anchor="w")
+        self.lbl_identificacao.pack(fill="x", pady=(2, 0))
         if self.encargos["total"] > 0.005:
             detalhe = (f"Atrasada há {self.encargos['dias']} dia(s):"
                        f" multa {services.moeda(self.encargos['multa'])}"

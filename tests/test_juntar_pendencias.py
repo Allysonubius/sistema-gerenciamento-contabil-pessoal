@@ -147,29 +147,76 @@ def test_a_linha_juntada_age_sobre_a_mais_antiga(sistema, contas, mensalidade, t
     assert financeiro._grupos[linha["iid"]][0] == antiga["id"]
 
 
-def test_pagar_a_linha_juntada_pergunta_quantas(sistema, contas, mensalidade, tela,
-                                                monkeypatch):
+class PerguntasFalsas:
+    """Responde à lista de meses como a pessoa responderia."""
+
+    def __init__(self, resposta=None):
+        self.resposta = resposta
+        self.itens = None
+        self.pergunta = ""
+
+    def avisar(self, *_a, **_k):
+        pass
+
+    def marcar(self, _m, _t, pergunta, itens, detalhe="", resumo=None):
+        self.pergunta = pergunta
+        self.itens = itens
+        self.resumo = resumo
+        if callable(self.resposta):
+            return self.resposta(itens)
+        return self.resposta
+
+
+def test_pagar_a_linha_juntada_deixa_escolher_os_meses(sistema, contas, mensalidade, tela,
+                                                       monkeypatch):
     modulo, financeiro = tela
     financeiro.recarregar()
     linha = da_mensalidade(financeiro)[0]
     financeiro.tabela.tree.selection_set(linha["iid"])
-
-    perguntado = {}
-
-    class Falsas:
-        def avisar(self, *_a, **_k):
-            pass
-
-        def escolher(self, _m, _t, pergunta, opcoes, detalhe=""):
-            perguntado["pergunta"] = pergunta
-            perguntado["opcoes"] = [o[2] for o in opcoes]
-            return None
-
-    monkeypatch.setattr(modulo, "perguntas", Falsas())
+    falsas = PerguntasFalsas()
+    monkeypatch.setattr(modulo, "perguntas", falsas)
     financeiro.baixar()
 
-    assert perguntado["opcoes"] == ["uma", "todas"], "pagar só a mais antiga vem primeiro"
-    assert "120,00" in perguntado["pergunta"]
+    assert "120,00" in falsas.pergunta
+    assert len(falsas.itens) == 2, "um item por mês"
+    marcados = [item[3] for item in falsas.itens]
+    assert marcados == [True, False], "só a mais antiga vem marcada"
+    assert "Vence" in falsas.itens[0][1]
+    assert "60,00" in falsas.resumo([falsas.itens[0][2]])
+
+
+def test_paga_so_o_mes_marcado_mesmo_que_nao_seja_o_primeiro(sistema, contas, mensalidade,
+                                                             tela, monkeypatch):
+    modulo, financeiro = tela
+    financeiro.recarregar()
+    linha = da_mensalidade(financeiro)[0]
+    financeiro.tabela.tree.selection_set(linha["iid"])
+    monkeypatch.setattr(modulo, "perguntas",
+                        PerguntasFalsas(lambda itens: [itens[1][2]]))
+    abertas = []
+
+    class BaixaFalsa:
+        def __init__(self, _master, titulo_id, _ao_pagar, posicao=None):
+            abertas.append((titulo_id, posicao))
+
+    monkeypatch.setattr(modulo, "DialogoBaixa", BaixaFalsa)
+    financeiro.baixar()
+
+    segunda = financeiro._grupos[linha["iid"]][1]
+    assert abertas == [(segunda, None)]
+
+
+def test_desistir_da_lista_nao_abre_pagamento(sistema, contas, mensalidade, tela,
+                                              monkeypatch):
+    modulo, financeiro = tela
+    financeiro.recarregar()
+    financeiro.tabela.tree.selection_set(da_mensalidade(financeiro)[0]["iid"])
+    monkeypatch.setattr(modulo, "perguntas", PerguntasFalsas(None))
+    abertas = []
+    monkeypatch.setattr(modulo, "DialogoBaixa", lambda *a, **k: abertas.append(a))
+    financeiro.baixar()
+
+    assert abertas == []
 
 
 def test_pagar_todas_abre_um_pagamento_por_mes(sistema, contas, mensalidade, tela,
@@ -181,8 +228,8 @@ def test_pagar_todas_abre_um_pagamento_por_mes(sistema, contas, mensalidade, tel
     abertos_janelas = []
 
     class BaixaFalsa:
-        def __init__(self, _master, titulo_id, ao_pagar):
-            abertos_janelas.append(titulo_id)
+        def __init__(self, _master, titulo_id, ao_pagar, posicao=None):
+            abertos_janelas.append((titulo_id, posicao))
             sistema.baixar_titulo(titulo_id, sistema.hoje_iso(), 60.0, contas["banco"])
             ao_pagar()
 
@@ -190,8 +237,24 @@ def test_pagar_todas_abre_um_pagamento_por_mes(sistema, contas, mensalidade, tel
     monkeypatch.setattr(financeiro, "after", lambda _ms, funcao: funcao())
     financeiro._pagar_em_sequencia(abertos)
 
-    assert abertos_janelas == abertos
+    assert abertos_janelas == [(abertos[0], (1, 2)), (abertos[1], (2, 2))], \
+        "cada janela diz qual pagamento é"
     assert all(sistema.obter_titulo(i)["status"] == "QUITADO" for i in abertos)
+
+
+def test_janela_de_pagamento_diz_qual_mes_esta_sendo_pago(sistema, contas, mensalidade,
+                                                          tela):
+    modulo, financeiro = tela
+    antiga = titulos_da_serie(sistema, mensalidade)[0]
+    janela = modulo.DialogoBaixa(financeiro, antiga["id"], lambda: None, posicao=(1, 2))
+    try:
+        texto = janela.lbl_identificacao.cget("text")
+        assert "Pagamento 1 de 2" in texto
+        assert sistema.mes_curto(antiga["competencia"]) in texto
+        assert sistema.para_br(antiga["vencimento"]) in texto
+        assert "1 de 2" in janela.title()
+    finally:
+        janela.destroy()
 
 
 def test_desistir_no_meio_interrompe_as_seguintes(sistema, contas, mensalidade, tela,
@@ -202,7 +265,7 @@ def test_desistir_no_meio_interrompe_as_seguintes(sistema, contas, mensalidade, 
     abertos_janelas = []
 
     class BaixaDesistida:
-        def __init__(self, _master, titulo_id, ao_pagar):
+        def __init__(self, _master, titulo_id, ao_pagar, posicao=None):
             abertos_janelas.append(titulo_id)
             ao_pagar()            # fechou sem pagar
 

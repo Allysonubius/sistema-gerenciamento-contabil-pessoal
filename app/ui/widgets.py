@@ -1297,7 +1297,7 @@ def centralizar(janela: tk.Misc, largura: int, altura: int) -> None:
         base_w, base_h = tela_largura, tela_altura
 
     x = base_x + (base_w - largura) // 2
-    y = base_y + (base_h - altura) // 3
+    y = base_y + (base_h - altura) // 2
     x = max(0, min(x, tela_largura - largura))
     y = max(0, min(y, tela_altura - altura))
     janela.geometry(f"{largura}x{altura}+{x}+{y}")
