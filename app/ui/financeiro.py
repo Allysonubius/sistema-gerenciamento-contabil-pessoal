@@ -3416,6 +3416,14 @@ class DialogoBaixa(tk.Toplevel):
             self.lbl_conferencia.configure(text="")
             return
         diferenca = round(informado - previsto, 2)
+        if recebe:
+            # Salário e recebimento: entra o que você digitar. Sem "falta",
+            # sem desconto — só a referência do que estava previsto.
+            texto = f"Vai entrar {services.moeda(informado)}."
+            if abs(diferenca) >= 0.005:
+                texto += f"  (Previsto era {services.moeda(previsto)}.)"
+            self.lbl_conferencia.configure(text=texto, foreground=CORES["texto_suave"])
+            return
         if abs(diferenca) < 0.005:
             self.lbl_conferencia.configure(
                 text=f"Confere com o previsto: {services.moeda(previsto)}.",
@@ -3442,7 +3450,9 @@ class DialogoBaixa(tk.Toplevel):
         except services.RegraNegocioError:
             pago, devido = 0.0, 0.0
         falta = round(devido - pago, 2)
-        mostrar = pago > 0.005 and falta > 0.005
+        # Recebimento não tem "resto": o que entrou é o valor, e a conta fecha.
+        mostrar = (pago > 0.005 and falta > 0.005
+                   and self.titulo["tipo"] != "RECEBER")
         if mostrar:
             self.lbl_parcial.configure(
                 text=f"Você está pagando {services.moeda(pago)} de"
@@ -3486,7 +3496,7 @@ class DialogoBaixa(tk.Toplevel):
                   "",
                   f"Previsto:   {services.moeda(previsto)}",
                   f"{'Recebido' if recebe else 'Pago'}:   {services.moeda(pago)}"]
-        if abs(diferenca) >= 0.005:
+        if abs(diferenca) >= 0.005 and not recebe:
             lado = "a mais" if diferenca > 0 else "a menos"
             linhas.append(f"Diferença:  {services.moeda(abs(diferenca))} {lado}")
         linhas += ["",
@@ -3523,9 +3533,11 @@ class DialogoBaixa(tk.Toplevel):
                    " 'Salários e Rendas'." if recebe else
                    "Se a conta mudou de valor para valer, corrija-a aqui mesmo,"
                    " em 'Corrigir'."),
-                destaque=f"{services.mes_nome(competencia).capitalize()}:"
-                         f" {'entrou' if recebe else 'saiu'} {services.moeda(pago)},"
-                         f" {services.moeda(abs(diferenca))} a menos que o previsto.")
+                destaque=(f"{services.mes_nome(competencia).capitalize()}:"
+                          f" entrou {services.moeda(pago)}." if recebe else
+                          f"{services.mes_nome(competencia).capitalize()}:"
+                          f" saiu {services.moeda(pago)},"
+                          f" {services.moeda(abs(diferenca))} a menos que o previsto."))
             return
 
         escolha = perguntas.escolher(
@@ -3563,7 +3575,8 @@ class DialogoBaixa(tk.Toplevel):
             if not self._confirmar_valor(pago, data, caixa_id):
                 return                      # volta para o formulário, nada é registrado
             falta = round(self._devido() - pago, 2)
-            parcial = falta > 0.005 and self.var_resto.get() == "aberto"
+            parcial = (falta > 0.005 and self.var_resto.get() == "aberto"
+                       and self.titulo["tipo"] != "RECEBER")
             services.baixar_titulo(
                 self.titulo_id, data, pago, caixa_id,
                 saldo_em_aberto=parcial,

@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 793 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 795 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -576,6 +576,10 @@ referência — e não pela data em que o dinheiro caiu. O salário de novembro 
 outubro é dinheiro de novembro: contado pela data do pagamento, ele sumia de novembro e
 aparecia em outubro, onde ninguém o procurava. Quando o recebido difere do previsto, o
 rodapé diz de quanto era e quanto faltou.
+
+Ao **marcar como recebido**, entra o valor que você digitar e a conta fecha. Não há "resto a
+receber" nem "foi desconto ou acordo": essas opções são de conta a pagar. A janela só lembra
+qual era o previsto, sem tratar a diferença como falta.
 
 ## Parar uma conta que se repete
 

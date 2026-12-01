@@ -13,9 +13,9 @@ import pytest
 
 @pytest.fixture()
 def salario(sistema, contas):
-    """Um salário de 5.000 com os meses à frente já gerados."""
+    """Um salário de 3.000 com os meses à frente já gerados."""
     rec = sistema.salvar_recorrencia(
-        None, "RECEBER", "Foursys", "Foursys", 5000.0, 1, contas["receita"], None,
+        None, "RECEBER", "Empresa", "Empresa", 3000.0, 1, contas["receita"], None,
         sistema.mes_atual())
     sistema.gerar_titulos_recorrentes()
     titulos = sorted((t for t in sistema.listar_titulos(tipo="RECEBER")
@@ -71,10 +71,10 @@ def test_receber_menos_nao_mexe_nos_proximos_meses(sistema, salario, tela):
     rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"])
     try:
-        dialogo._oferecer_novo_valor_fixo(2009.32)
+        dialogo._oferecer_novo_valor_fixo(1840.55)
 
         assert falsas.escolhas == [], "não pode nem perguntar"
-        assert abertos(sistema, rec) == [5000.0] * len(abertos(sistema, rec))
+        assert abertos(sistema, rec) == [3000.0] * len(abertos(sistema, rec))
     finally:
         dialogo.destroy()
 
@@ -83,15 +83,49 @@ def test_receber_menos_avisa_que_ficou_so_no_mes(sistema, salario, tela):
     rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"])
     try:
-        dialogo._oferecer_novo_valor_fixo(2009.32)
+        dialogo._oferecer_novo_valor_fixo(1840.55)
 
         titulo, texto, destaque = falsas.avisos[0]
         assert titulo == "Registrado só neste mês"
-        assert "2.990,68 a menos" in destaque
-        assert "5.000,00" in texto
+        assert "1.840,55" in destaque
+        assert "a menos" not in destaque, "recebimento não tem falta"
+        assert "3.000,00" in texto
         assert "Salários e Rendas" in texto
     finally:
         dialogo.destroy()
+
+
+def test_recebimento_nao_mostra_falta_nem_desconto(sistema, salario, tela):
+    """Salário: entra o que se digitar. Não há 'resto' nem 'acordo'."""
+    _rec, titulos = salario
+    dialogo, _falsas = tela(titulos[0]["id"])
+    try:
+        dialogo.cp_valor.set_valor(1840.55)
+        dialogo._ao_mudar_valor()
+
+        assert not dialogo._parcial_visivel, "sem quadro de pagamento parcial"
+        conferencia = dialogo.lbl_conferencia.cget("text")
+        assert "1.840,55" in conferencia
+        assert "menos" not in conferencia.lower()
+    finally:
+        dialogo.destroy()
+
+
+def test_receber_menos_fecha_o_titulo_com_o_que_entrou(sistema, contas, salario, tela,
+                                                       monkeypatch):
+    rec, titulos = salario
+    dialogo, _falsas = tela(titulos[0]["id"])
+    modulo = importlib.import_module("app.ui.financeiro")
+    monkeypatch.setattr(modulo.messagebox, "askyesno", lambda *a, **k: True)
+    dialogo.sel_caixa.set_conta_id(contas["banco"])
+    dialogo.cp_valor.set_valor(1840.55)
+    dialogo.var_resto.set("aberto")        # mesmo que tenha ficado marcado
+    dialogo.confirmar()
+
+    titulo = sistema.obter_titulo(titulos[0]["id"])
+    assert titulo["status"] == "QUITADO"
+    assert float(titulo["valor_liquidado"]) == 1840.55
+    assert len(abertos(sistema, rec)) == len(titulos) - 1, "nenhum 'resto' criado"
 
 
 def test_pagar_menos_tambem_fica_so_no_mes(sistema, contas, raiz_tk, monkeypatch):
@@ -125,12 +159,12 @@ def test_receber_mais_pergunta_com_a_opcao_segura_primeiro(sistema, salario, tel
     rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"], resposta="mes")
     try:
-        dialogo._oferecer_novo_valor_fixo(6000.0)
+        dialogo._oferecer_novo_valor_fixo(3500.0)
 
         assert falsas.escolhas, "aumento merece a pergunta"
         _titulo, _pergunta, valores = falsas.escolhas[0]
         assert valores[0] == "mes", "a opção que não estraga nada vem primeiro"
-        assert abertos(sistema, rec) == [5000.0] * len(abertos(sistema, rec))
+        assert abertos(sistema, rec) == [3000.0] * len(abertos(sistema, rec))
     finally:
         dialogo.destroy()
 
@@ -139,9 +173,9 @@ def test_escolher_para_sempre_reajusta(sistema, salario, tela):
     rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"], resposta="sempre")
     try:
-        dialogo._oferecer_novo_valor_fixo(6000.0)
+        dialogo._oferecer_novo_valor_fixo(3500.0)
 
-        assert abertos(sistema, rec) == [6000.0] * len(abertos(sistema, rec))
+        assert abertos(sistema, rec) == [3500.0] * len(abertos(sistema, rec))
         assert falsas.avisos[-1][0] == "Valor atualizado"
     finally:
         dialogo.destroy()
@@ -151,9 +185,9 @@ def test_desistir_da_pergunta_nao_muda_nada(sistema, salario, tela):
     rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"], resposta=None)
     try:
-        dialogo._oferecer_novo_valor_fixo(6000.0)
+        dialogo._oferecer_novo_valor_fixo(3500.0)
 
-        assert abertos(sistema, rec) == [5000.0] * len(abertos(sistema, rec))
+        assert abertos(sistema, rec) == [3000.0] * len(abertos(sistema, rec))
     finally:
         dialogo.destroy()
 
@@ -162,7 +196,7 @@ def test_valor_igual_nao_pergunta_nada(sistema, salario, tela):
     _rec, titulos = salario
     dialogo, falsas = tela(titulos[0]["id"])
     try:
-        dialogo._oferecer_novo_valor_fixo(5000.0)
+        dialogo._oferecer_novo_valor_fixo(3000.0)
 
         assert falsas.escolhas == [] and falsas.avisos == []
     finally:

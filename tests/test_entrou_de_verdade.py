@@ -3,7 +3,7 @@
 Duas coisas se escondiam. O salário de novembro pago no dia 31 de outubro
 sumia de novembro, porque "Entrou" contava pela data do pagamento enquanto a
 lista contava pelo vencimento. E a linha mostrava o valor combinado, não o que
-caiu: receber 1.840 de um salário de 3.000 aparecia como 5.000.
+caiu: receber 1.840 de um salário de 3.000 aparecia como 3.000.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class AppFalso:
 
 @pytest.fixture()
 def salario(sistema, contas):
-    """Salário de 5.000 com vencimento no dia 1º deste mês."""
+    """Salário de 3.000 com vencimento no dia 1º deste mês."""
     mes = sistema.mes_atual()
     titulo = sistema.salvar_titulo(None, "RECEBER", "Empresa", "", 3000.0,
                                    f"{mes}-01", contas["receita"], None)
