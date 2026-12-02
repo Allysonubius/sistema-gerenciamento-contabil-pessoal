@@ -165,18 +165,26 @@ def test_as_parcelas_novas_caem_em_meses_seguidos(sistema, contas, parcelado):
 # --------------------------------------------------------------------------- #
 # O que não se pode fazer
 # --------------------------------------------------------------------------- #
-def test_conta_fixa_sem_prazo_em_dia_nao_se_reparcela(sistema, contas, assinatura,
-                                                      fixar_hoje):
-    """Sem prazo e sem atraso não há total a dividir."""
+def test_conta_fixa_sem_prazo_em_dia_tambem_se_reparcela(sistema, contas, assinatura,
+                                                         fixar_hoje):
+    """Em dia, mas o acordo mudou: os meses lançados viram as parcelas combinadas."""
     rec, mes = assinatura
     fixar_hoje(f"{mes}-01")              # antes do vencimento (dia 2): nada atrasado
-    pode, motivo = sistema.pode_reparcelar(abertos(sistema, rec)[0]["id"])
+    primeiro = abertos(sistema, rec)[0]
+    pode, motivo = sistema.pode_reparcelar(primeiro["id"])
+    assert pode, motivo
 
-    assert pode is False
-    assert "sem prazo" in motivo and "em dia" in motivo
+    base = sistema.base_do_reparcelamento(primeiro["id"])
+    assert base["sem_prazo_em_dia"] and not base["so_atrasadas"]
 
-    with pytest.raises(sistema.RegraNegocioError):
-        sistema.reparcelar(abertos(sistema, rec)[0]["id"], 1, sistema.hoje_iso())
+    resultado = sistema.reparcelar(primeiro["id"], 4, f"{mes}-02", 300.0)
+
+    assert len(resultado["ids"]) == 4
+    assert abertos(sistema, rec) == [], "a repetição se encerra"
+    from app import db
+    assert db.query_one("SELECT ativo FROM recorrencia WHERE id = ?", (rec,))["ativo"] == 0
+    assert round(sum(float(sistema.obter_titulo(i)["valor"]) for i in resultado["ids"]),
+                 2) == 300.0
 
 
 def test_conta_paga_nao_se_reparcela(sistema, contas, parcelado):
@@ -261,6 +269,25 @@ def test_apagar_uma_fixa_oferece_parar_a_serie(sistema, contas, assinatura, raiz
 
         assert falsas.opcoes == ["um", "serie"], "apagar só este mês vem primeiro"
         assert abertos(sistema, rec) == []
+    finally:
+        for filho in raiz_tk.winfo_children():
+            filho.destroy()
+
+
+def test_em_dia_oferece_so_mudar_o_valor(sistema, contas, assinatura, fixar_hoje,
+                                         raiz_tk, monkeypatch):
+    """Muitas vezes a alteração é só o valor: a conta continua se repetindo."""
+    rec, mes = assinatura
+    fixar_hoje(f"{mes}-01")
+    modulo = importlib.reload(importlib.import_module("app.ui.financeiro"))
+    abertos_reajuste = []
+    monkeypatch.setattr(modulo, "DialogoReajuste",
+                        lambda _m, rec_id, _cb: abertos_reajuste.append(rec_id))
+    dialogo = modulo.DialogoReparcelar(raiz_tk, abertos(sistema, rec)[0]["id"],
+                                       lambda _r: None)
+    try:
+        dialogo._so_mudar_valor()
+        assert abertos_reajuste == [rec]
     finally:
         for filho in raiz_tk.winfo_children():
             filho.destroy()

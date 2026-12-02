@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 819 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 820 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -647,7 +647,12 @@ atraso**: só os meses atrasados entram, e viram parcelas à parte ("Mensalidade
 (1/3)"), começando junto com o próximo mês a vencer ou na data que você escolher. A conta
 continua se repetindo normalmente; o atraso não pesa inteiro num mês só, somado ao mês
 corrente. Os meses atrasados saem da lista de Em aberto e ficam no histórico como
-renegociados. Em dia, não há o que dividir: para mudar o valor, o caminho é *Contas fixas*.
+renegociados.
+
+Em dia, a conta fixa também pode mudar: os meses já lançados daqui em diante viram as
+parcelas do acordo novo — em quantas vezes e por quanto você disser —, e a repetição
+automática se encerra. Se a alteração for só o valor da mensalidade, o botão **Só mudar o
+valor de cada mês** ajusta o valor dali em diante e a conta continua se repetindo.
 
 ## Janelas no meio da tela
 

@@ -3685,14 +3685,16 @@ def base_do_reparcelamento(titulo_id: int) -> dict:
     """O que entra quando se mexe nas parcelas desta conta.
 
     Conta com prazo (parcelamento, financiamento): tudo o que falta pagar.
-    Conta fixa sem prazo (assinatura, mensalidade): ela não tem um total, mas
-    os meses que ficaram sem pagar têm — e é isso que se renegocia. Só os
+    Conta fixa sem prazo (assinatura, mensalidade) com meses sem pagar: só os
     atrasados entram; a conta continua se repetindo normalmente, e o atraso
     vira parcelas à parte, para não pesar inteiro junto com o mês corrente.
+
+    Conta fixa sem prazo em dia: entram os meses já lançados daqui em diante,
+    como numa série com prazo (``sem_prazo_em_dia``).
     """
     serie = serie_do_titulo(titulo_id)
     if not (serie["e_fixa"] and not serie["tem_prazo"]):
-        return {**serie, "so_atrasadas": False}
+        return {**serie, "so_atrasadas": False, "sem_prazo_em_dia": False}
     atrasadas = db.query(
         "SELECT * FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
         "   AND (competencia < ? OR vencimento < ?) ORDER BY competencia, vencimento",
@@ -3701,9 +3703,15 @@ def base_do_reparcelamento(titulo_id: int) -> dict:
         "SELECT vencimento FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
         "   AND competencia >= ? AND vencimento >= ? ORDER BY vencimento LIMIT 1",
         (serie["recorrencia_id"], mes_atual(), hoje_iso()))
+    if not atrasadas:
+        # Em dia: o que se refaz são os meses já lançados daqui em diante —
+        # o acordo mudou (virou um parcelamento, mudou de valor) e a pessoa
+        # diz em quantas vezes e por quanto. A repetição automática se encerra.
+        return {**serie, "so_atrasadas": False, "sem_prazo_em_dia": True}
     return {
         **serie,
         "so_atrasadas": True,
+        "sem_prazo_em_dia": False,
         "abertas": list(atrasadas),
         "quantas": len(atrasadas),
         "total": round(sum(float(t["valor"]) for t in atrasadas), 2),
@@ -3723,9 +3731,6 @@ def pode_reparcelar(titulo_id: int) -> tuple[bool, str]:
         return False, ("Esta conta já foi paga ou cancelada. Desfaça o pagamento antes"
                        " de mexer nas parcelas.")
     base = base_do_reparcelamento(titulo_id)
-    if base["so_atrasadas"] and not base["abertas"]:
-        return False, ("Esta é uma conta fixa sem prazo e está em dia — não há atraso"
-                       " para dividir. Para mudar o valor dela, use 'Contas fixas'.")
     if not base["abertas"]:
         return False, "Não há parcelas em aberto nesta conta."
     return True, ""

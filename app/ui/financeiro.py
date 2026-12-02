@@ -1239,12 +1239,22 @@ class DialogoReparcelar(tk.Toplevel):
                       f" {services.moeda(self.serie['total'])} em atraso.\n"
                       "Divida o atraso em parcelas à parte. A conta continua se repetindo"
                       " normalmente todo mês.")
+        elif self.serie["sem_prazo_em_dia"]:
+            resumo = (f"Conta fixa em dia. Os {self.serie['quantas']} mês(es) já lançados,"
+                      f" {meses}, somam {services.moeda(self.serie['total'])}.\n"
+                      "Diga em quantas vezes e por quanto ficou o acordo: a repetição"
+                      " automática se encerra e ficam só as parcelas novas.")
         else:
             resumo = (f"Falta pagar {services.moeda(self.serie['total'])} em"
                       f" {self.serie['quantas']} parcela(s), {meses}.")
         tk.Label(topo, bg=CORES["superficie"], fg=CORES["texto_suave"],
                  font=(FONTE, 10), anchor="w", justify="left", wraplength=580,
                  text=resumo).pack(fill="x", pady=(4, 0))
+        if self.serie["sem_prazo_em_dia"]:
+            # Muitas vezes a "alteração" é só o valor da mensalidade: para isso
+            # a conta não precisa deixar de se repetir.
+            ttk.Button(topo, text="Só mudar o valor de cada mês (continua se repetindo)",
+                       command=self._so_mudar_valor).pack(anchor="w", pady=(10, 0))
 
         corpo = ttk.Frame(self, padding=(24, 18))
         corpo.pack(fill="both", expand=True)
@@ -1301,6 +1311,13 @@ class DialogoReparcelar(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.destroy())
 
     # ------------------------------------------------------------------ #
+    def _so_mudar_valor(self) -> None:
+        """Troca esta janela pela de reajuste da conta fixa."""
+        master, rec_id, ao_salvar = self.master, self.serie["recorrencia_id"], self.ao_salvar
+        self.destroy()
+        DialogoReajuste(master, rec_id,
+                        lambda: ao_salvar("Valor da conta fixa atualizado."))
+
     def _quantas(self) -> int:
         try:
             return max(int(self.var_parcelas.get() or 0), 0)
