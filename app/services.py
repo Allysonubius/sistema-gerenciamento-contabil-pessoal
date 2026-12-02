@@ -2205,6 +2205,59 @@ def excluir_lancamento(lancamento_id: int) -> None:
     _atualizar_faturas_se_cartao(contas)
 
 
+def titulo_do_lancamento(lancamento_id: int):
+    """A conta a pagar/receber cujo pagamento gerou este registro, se houver."""
+    return db.query_one("SELECT * FROM titulo WHERE lancamento_id = ?", (lancamento_id,))
+
+
+def apagar_registro(lancamento_id: int, tambem_a_conta: bool = False) -> dict:
+    """Apaga um registro de Entradas e Saídas, venha de onde vier.
+
+    O registro que nasceu do pagamento de uma conta não fica órfão: apagá-lo é
+    desfazer o pagamento — o dinheiro volta e a conta volta para Em aberto. Com
+    ``tambem_a_conta``, a conta é apagada junto (registrada por engano).
+
+    Continuam recusados só os casos em que apagar quebraria outra coisa: a
+    parcela de uma compra parcelada (o total da compra ficaria errado), os juros
+    calculados pela ferramenta e o que está numa fatura de cartão já paga.
+    """
+    lanc = db.query_one("SELECT * FROM lancamento WHERE id = ?", (lancamento_id,))
+    if lanc is None:
+        raise RegraNegocioError("Registro não encontrado.")
+    _garantir_periodo_aberto(lanc["data"], "apagado")
+
+    titulo = titulo_do_lancamento(lancamento_id)
+    if titulo is not None:
+        estornar_titulo(titulo["id"])
+        if tambem_a_conta:
+            excluir_titulo(titulo["id"])
+        return {"tipo": "pagamento", "titulo_id": titulo["id"],
+                "descricao": titulo["descricao"], "conta_apagada": tambem_a_conta}
+
+    if lanc["origem"] == "ENCARGO":
+        raise RegraNegocioError(
+            "Estes são juros calculados pela ferramenta: somem sozinhos quando a conta"
+            " ou a fatura que os gerou é paga, desfeita ou apagada.")
+    if lanc["origem"] == "PARCELA" or lanc["compra_id"]:
+        raise RegraNegocioError(
+            "Esta é uma parcela de uma compra parcelada. Apagá-la sozinha deixaria o"
+            " total da compra errado: apague ou ajuste a compra em 'Carteiras' >"
+            " 'Compras parceladas'.")
+    partidas = db.query(
+        "SELECT p.conta_id, c.tipo FROM partida p JOIN conta c ON c.id = p.conta_id"
+        " WHERE p.lancamento_id = ?", (lancamento_id,))
+    for partida in partidas:
+        if partida["tipo"] == "PASSIVO" and _fatura_paga_na_data(partida["conta_id"],
+                                                                 lanc["data"]):
+            raise RegraNegocioError(
+                "Está numa fatura de cartão já paga: não pode mais ser alterada.")
+    contas = [p["conta_id"] for p in partidas]
+    with db.transaction() as conn:
+        _apagar_lancamento(conn, lancamento_id, "apagado na tela")
+    _atualizar_faturas_se_cartao(contas)
+    return {"tipo": "registro"}
+
+
 def listar_lancamentos(
     desde: str | None = None,
     ate: str | None = None,

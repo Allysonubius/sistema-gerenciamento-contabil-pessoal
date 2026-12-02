@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 806 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 813 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -558,6 +558,19 @@ As ações valem para todas as selecionadas:
 
 O que a regra recusa (uma conta já paga, um registro gerado por outro lugar) é listado ao
 fim, com o motivo; o resto é feito.
+
+### Apagar o que foi registrado errado
+
+Em **Entradas e Saídas** dá para apagar também o registro que veio do pagamento de uma
+conta — antes ele era recusado e mandava você para outra tela. Apagá-lo desfaz o
+pagamento: o dinheiro volta para a conta de onde saiu, e você escolhe:
+
+- **Apagar e deixar a conta em aberto**: a conta volta para a lista, para pagar de novo;
+- **Apagar o registro e a conta**: para o que foi registrado por engano.
+
+Continuam recusados só os casos em que apagar quebraria outra coisa: a parcela de uma
+compra parcelada (apague ou ajuste a compra inteira), os juros calculados pela ferramenta e
+o que está numa fatura de cartão já paga.
 
 ## A atrasada e a do mês, numa linha só
 

@@ -262,58 +262,73 @@ class Lancamentos(ttk.Frame):
             return
         JanelaComprovantes(self, int(item), self.recarregar)
 
-    def _excluir_varios(self, itens: list[str]) -> None:
+    def excluir(self) -> None:
+        """Apaga as linhas selecionadas — inclusive as que vieram de um pagamento.
+
+        Apagar o registro de um pagamento é desfazer o pagamento: o dinheiro
+        volta para a conta e a conta a pagar volta para Em aberto. Quem
+        registrou a conta por engano pode apagá-la junto.
+        """
+        itens = self.tabela.selecionados()
+        if not itens:
+            messagebox.showinfo("Apagar", "Escolha antes uma linha da lista.", parent=self)
+            return
         linhas = [self.tabela.tree.item(i, "values") for i in itens]
+        pagamentos = [i for i in itens if services.titulo_do_lancamento(int(i)) is not None]
+
         lista = "\n".join(f"• {v[0]} — {v[2]} — {v[5]}" for v in linhas[:8])
         if len(linhas) > 8:
             lista += f"\n• … e mais {len(linhas) - 8}"
-        soma = self.tabela.soma_da_selecao().get("valor")
-        resumo = f"{len(itens)} registros" + (
-            f" (saldo {services.moeda(soma)})" if soma is not None else "")
-        if perguntas.escolher(
-                self, "Apagar registros", f"Apagar definitivamente {resumo}?",
-                [("Não, deixar como está", "", None),
-                 (f"Sim, apagar os {len(itens)}", "Esta ação não pode ser desfeita.",
-                  "sim")],
-                detalhe=lista) != "sim":
+        if len(itens) == 1:
+            pergunta = f"Apagar este registro? {linhas[0][2]} — {linhas[0][5]}"
+        else:
+            soma = self.tabela.soma_da_selecao().get("valor")
+            pergunta = f"Apagar {len(itens)} registros?" + (
+                f" Somam {services.moeda(soma)}." if soma is not None else "")
+
+        if pagamentos:
+            quantos = ("Este registro veio" if len(itens) == 1 else
+                       f"{len(pagamentos)} deles vieram")
+            detalhe = (f"{quantos} do pagamento de uma conta em Contas a Pagar e Receber."
+                       " Apagar desfaz o pagamento: o dinheiro volta para a conta de onde"
+                       " saiu.\n\n" + lista)
+            opcoes = [("Não, deixar como está", "", None),
+                      ("Apagar e deixar a conta em aberto",
+                       "A conta volta para a lista de Em aberto, para pagar de novo"
+                       " depois.", "reabrir"),
+                      ("Apagar o registro e a conta",
+                       "Para o que foi registrado por engano: a conta some também.",
+                       "tudo")]
+        else:
+            detalhe = lista
+            opcoes = [("Não, deixar como está", "", None),
+                      ("Sim, apagar" if len(itens) == 1 else f"Sim, apagar os {len(itens)}",
+                       "Esta ação não pode ser desfeita.", "reabrir")]
+        escolha = perguntas.escolher(self, "Apagar registro" if len(itens) == 1
+                                     else "Apagar registros", pergunta, opcoes,
+                                     detalhe=detalhe)
+        if escolha is None:
             return
-        apagados, recusados = 0, []
+
+        apagados, reabertas, recusados = 0, 0, []
         for item, valores in zip(itens, linhas):
             try:
-                services.excluir_lancamento(int(item))
+                resultado = services.apagar_registro(int(item),
+                                                     tambem_a_conta=escolha == "tudo")
                 apagados += 1
+                if resultado["tipo"] == "pagamento" and not resultado["conta_apagada"]:
+                    reabertas += 1
             except services.RegraNegocioError as erro:
                 recusados.append(f"• {valores[2]}: {erro}")
         self._apos_salvar()
+        recado = f"{apagados} registro(s) apagado(s)."
+        if reabertas:
+            recado += f" {reabertas} conta(s) voltaram para Em aberto."
         if recusados:
             perguntas.avisar(self, "Apagar registros", "\n".join(recusados[:8]),
-                             destaque=f"{apagados} apagado(s); {len(recusados)} não"
-                                      " puderam ser apagados aqui.")
+                             destaque=f"{recado} {len(recusados)} não puderam ser apagados.")
         else:
-            self.app.notificar(f"{apagados} registro(s) apagado(s).")
-
-    def excluir(self) -> None:
-        itens = self.tabela.selecionados()
-        if len(itens) > 1:
-            self._excluir_varios(itens)
-            return
-        item = self.tabela.selecionado()
-        if not item:
-            messagebox.showinfo("Apagar", "Escolha antes uma linha da lista.", parent=self)
-            return
-        valores = self.tabela.tree.item(item, "values")
-        if not messagebox.askyesno(
-                "Apagar registro",
-                f"Apagar este registro?\n\n{valores[0]} — {valores[2]}\n{valores[5]}\n\n"
-                "Esta ação não pode ser desfeita.", parent=self):
-            return
-        try:
-            services.excluir_lancamento(int(item))
-        except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não é possível apagar aqui", str(erro), parent=self)
-            return
-        self._apos_salvar()
-        self.app.notificar("Registro apagado.")
+            self.app.notificar(recado)
 
     def _apos_salvar(self) -> None:
         self.recarregar()

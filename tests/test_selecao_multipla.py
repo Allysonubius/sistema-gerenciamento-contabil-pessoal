@@ -207,7 +207,7 @@ def test_apagar_varios_registros(sistema, contas, raiz_tk, monkeypatch):
     try:
         tela.recarregar()
         tela.tabela.tree.selection_set((str(ids[0]), str(ids[2])))
-        falsas = PerguntasFalsas("sim")
+        falsas = PerguntasFalsas("reabrir")
         monkeypatch.setattr(modulo, "perguntas", falsas)
 
         tela.excluir()
