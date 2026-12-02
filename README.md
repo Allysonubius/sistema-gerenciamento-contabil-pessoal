@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 813 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 819 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -641,8 +641,19 @@ faria a geração automática recriar depois exatamente os meses que acabaram de
 substituídos. A sobra de centavos vai na primeira parcela — uma última parcela diferente das
 outras é a que assusta na hora de pagar.
 
-Conta fixa **sem prazo** não se reparcela: ela não tem um total a dividir. Para mudar o valor
-dela, o caminho é *Contas fixas*.
+Conta fixa **sem prazo** (assinatura, mensalidade) não tem um total a dividir — mas o
+**atraso** dela tem. Quando há meses sem pagar, *Mudar as parcelas* vira **Dividir o
+atraso**: só os meses atrasados entram, e viram parcelas à parte ("Mensalidade — atrasado
+(1/3)"), começando junto com o próximo mês a vencer ou na data que você escolher. A conta
+continua se repetindo normalmente; o atraso não pesa inteiro num mês só, somado ao mês
+corrente. Os meses atrasados saem da lista de Em aberto e ficam no histórico como
+renegociados. Em dia, não há o que dividir: para mudar o valor, o caminho é *Contas fixas*.
+
+## Janelas no meio da tela
+
+Perguntas, avisos e diálogos abrem centralizados sobre a ferramenta. No Windows, pôr uma
+janela "na frente de tudo" antes de ela aparecer a jogava para o canto superior esquerdo da
+tela; a posição é aplicada de novo logo depois.
 
 ## Mudar a data de uma conta
 

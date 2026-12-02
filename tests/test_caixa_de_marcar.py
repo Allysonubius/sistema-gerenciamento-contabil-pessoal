@@ -59,6 +59,22 @@ def test_fechar_sem_confirmar_devolve_nada(caixas, raiz_tk):
     assert caixa.resposta is None
 
 
+def test_trazer_para_frente_nao_tira_a_janela_do_lugar(raiz_tk):
+    """No Windows, -topmost numa janela recém-criada a jogava para o canto 0,0."""
+    import tkinter as tk
+    from app.ui.widgets import centralizar, trazer_para_frente
+
+    janela = tk.Toplevel()
+    try:
+        centralizar(janela, 400, 200)
+        pedida = janela._geometria_pedida
+        trazer_para_frente(janela)
+        janela.update()
+        assert janela.geometry() == pedida
+    finally:
+        janela.destroy()
+
+
 def test_janela_fica_no_meio_da_tela_na_vertical(raiz_tk):
     """No meio de verdade, e não colada no topo."""
     import tkinter as tk

@@ -1220,8 +1220,9 @@ class DialogoReparcelar(tk.Toplevel):
         self.transient(master.winfo_toplevel())
         self.titulo_id = titulo_id
         self.ao_salvar = ao_salvar
-        self.serie = services.serie_do_titulo(titulo_id)
-        self.title("Mudar as parcelas")
+        self.serie = services.base_do_reparcelamento(titulo_id)
+        atrasadas = self.serie["so_atrasadas"]
+        self.title("Dividir o atraso" if atrasadas else "Mudar as parcelas")
         self.configure(bg=CORES["fundo"])
         self.resizable(False, False)
 
@@ -1229,16 +1230,21 @@ class DialogoReparcelar(tk.Toplevel):
         topo.pack(fill="x")
         tk.Label(topo, text=self.serie["nome"], bg=CORES["superficie"],
                  fg=CORES["texto"], font=(FONTE, 15, "bold"), anchor="w").pack(fill="x")
+        meses = (f"de {services.mes_curto(self.serie['primeira'])} a"
+                 f" {services.mes_curto(self.serie['ultima'])}"
+                 if self.serie["quantas"] > 1 else
+                 f"de {services.mes_curto(self.serie['primeira'])}")
+        if atrasadas:
+            resumo = (f"{self.serie['quantas']} mês(es) sem pagar, {meses}:"
+                      f" {services.moeda(self.serie['total'])} em atraso.\n"
+                      "Divida o atraso em parcelas à parte. A conta continua se repetindo"
+                      " normalmente todo mês.")
+        else:
+            resumo = (f"Falta pagar {services.moeda(self.serie['total'])} em"
+                      f" {self.serie['quantas']} parcela(s), {meses}.")
         tk.Label(topo, bg=CORES["superficie"], fg=CORES["texto_suave"],
-                 font=(FONTE, 10), anchor="w", justify="left",
-                 text=(f"Falta pagar {services.moeda(self.serie['total'])} em"
-                       f" {self.serie['quantas']} parcela(s), de"
-                       f" {services.mes_curto(self.serie['primeira'])} a"
-                       f" {services.mes_curto(self.serie['ultima'])}."
-                       if self.serie["quantas"] > 1 else
-                       f"Falta pagar {services.moeda(self.serie['total'])} em"
-                       f" {services.mes_curto(self.serie['primeira'])}.")
-                 ).pack(fill="x", pady=(4, 0))
+                 font=(FONTE, 10), anchor="w", justify="left", wraplength=580,
+                 text=resumo).pack(fill="x", pady=(4, 0))
 
         corpo = ttk.Frame(self, padding=(24, 18))
         corpo.pack(fill="both", expand=True)
@@ -1260,7 +1266,9 @@ class DialogoReparcelar(tk.Toplevel):
         linha2.pack(fill="x", pady=(14, 0))
         ttk.Label(linha2, text="Primeira parcela vence em:",
                   style="Campo.TLabel").pack(side="left")
-        self.dt_vencimento = CampoData(linha2, self.serie["abertas"][0]["vencimento"])
+        self.dt_vencimento = CampoData(
+            linha2, self.serie.get("proximo_vencimento") if atrasadas
+            else self.serie["abertas"][0]["vencimento"])
         self.dt_vencimento.pack(side="left", padx=8)
 
         linha3 = ttk.Frame(corpo)
@@ -1323,7 +1331,12 @@ class DialogoReparcelar(tk.Toplevel):
             texto = f"{parcelas} parcelas de {services.moeda(parcela)}."
         self.lbl_conta.configure(text=texto)
 
-        avisos = [f"{self.serie['quantas']} parcela(s) em aberto serão substituídas."]
+        if self.serie["so_atrasadas"]:
+            avisos = [f"Os {self.serie['quantas']} mês(es) atrasados saem da lista de"
+                      " Em aberto (ficam no histórico como renegociados) e no lugar"
+                      " entram estas parcelas, com '— atrasado' no nome."]
+        else:
+            avisos = [f"{self.serie['quantas']} parcela(s) em aberto serão substituídas."]
         desconto = round(self.serie["total"] - total, 2)
         if desconto > 0.005:
             avisos.append(f"Você está registrando um desconto de"
@@ -1331,7 +1344,9 @@ class DialogoReparcelar(tk.Toplevel):
         elif desconto < -0.005:
             avisos.append(f"O total ficou {services.moeda(abs(desconto))} maior do que"
                           " o que estava lançado.")
-        if self.serie["e_fixa"]:
+        if self.serie["so_atrasadas"]:
+            avisos.append("A conta continua se repetindo nos próximos meses.")
+        elif self.serie["e_fixa"]:
             avisos.append("A repetição automática desta conta se encerra; as parcelas"
                           " novas ficam soltas, para editar uma a uma.")
         avisos.append("O que já foi pago não é tocado.")
@@ -1356,6 +1371,9 @@ class DialogoReparcelar(tk.Toplevel):
             recado = (f"'{resultado['nome']}' agora tem {resultado['parcelas']} parcelas"
                       f" de {services.moeda(resultado['valor_parcela'])}, até"
                       f" {services.para_br(resultado['ultimo_vencimento'])}.")
+        if resultado["so_atrasadas"]:
+            recado = "O atraso de " + recado[0].lower() + recado[1:]
+            recado += " A conta continua se repetindo todo mês."
         if resultado["desconto"] > 0.005:
             recado += f" Desconto de {services.moeda(resultado['desconto'])}."
         self.destroy()

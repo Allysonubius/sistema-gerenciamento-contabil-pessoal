@@ -165,13 +165,15 @@ def test_as_parcelas_novas_caem_em_meses_seguidos(sistema, contas, parcelado):
 # --------------------------------------------------------------------------- #
 # O que não se pode fazer
 # --------------------------------------------------------------------------- #
-def test_conta_fixa_sem_prazo_nao_se_reparcela(sistema, contas, assinatura):
-    """Sem prazo não há total a dividir — dividir o quê, por quantos meses?"""
-    rec, _mes = assinatura
+def test_conta_fixa_sem_prazo_em_dia_nao_se_reparcela(sistema, contas, assinatura,
+                                                      fixar_hoje):
+    """Sem prazo e sem atraso não há total a dividir."""
+    rec, mes = assinatura
+    fixar_hoje(f"{mes}-01")              # antes do vencimento (dia 2): nada atrasado
     pode, motivo = sistema.pode_reparcelar(abertos(sistema, rec)[0]["id"])
 
     assert pode is False
-    assert "sem prazo" in motivo
+    assert "sem prazo" in motivo and "em dia" in motivo
 
     with pytest.raises(sistema.RegraNegocioError):
         sistema.reparcelar(abertos(sistema, rec)[0]["id"], 1, sistema.hoje_iso())

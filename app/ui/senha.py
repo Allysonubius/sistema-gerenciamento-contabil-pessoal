@@ -8,7 +8,7 @@ from tkinter import ttk
 from app import seguranca
 from app.config import APP_NAME
 from app.ui.theme import CORES
-from app.ui.widgets import centralizar
+from app.ui.widgets import centralizar, trazer_para_frente
 
 # O que a tranca faz e o que não faz, dito onde a pessoa decide usá-la.
 AVISO_HONESTO = (
@@ -54,9 +54,7 @@ class _JanelaDeSenha(tk.Toplevel):
         ela nascer atrás de outro programa, parece que o sistema não abriu.
         """
         self.deiconify()
-        self.lift()
-        self.attributes("-topmost", True)
-        self.after(400, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        trazer_para_frente(self, 0.4)
         try:
             self.focus_force()
         except tk.TclError:          # pragma: no cover - janela já fechada

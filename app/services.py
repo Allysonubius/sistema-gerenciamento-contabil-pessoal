@@ -3681,6 +3681,39 @@ def encerrar_serie_do_titulo(titulo_id: int) -> dict:
     return {"removidos": removidos, "nome": serie["nome"], "era_fixa": serie["e_fixa"]}
 
 
+def base_do_reparcelamento(titulo_id: int) -> dict:
+    """O que entra quando se mexe nas parcelas desta conta.
+
+    Conta com prazo (parcelamento, financiamento): tudo o que falta pagar.
+    Conta fixa sem prazo (assinatura, mensalidade): ela não tem um total, mas
+    os meses que ficaram sem pagar têm — e é isso que se renegocia. Só os
+    atrasados entram; a conta continua se repetindo normalmente, e o atraso
+    vira parcelas à parte, para não pesar inteiro junto com o mês corrente.
+    """
+    serie = serie_do_titulo(titulo_id)
+    if not (serie["e_fixa"] and not serie["tem_prazo"]):
+        return {**serie, "so_atrasadas": False}
+    atrasadas = db.query(
+        "SELECT * FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
+        "   AND (competencia < ? OR vencimento < ?) ORDER BY competencia, vencimento",
+        (serie["recorrencia_id"], mes_atual(), hoje_iso()))
+    seguinte = db.query_one(
+        "SELECT vencimento FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
+        "   AND competencia >= ? AND vencimento >= ? ORDER BY vencimento LIMIT 1",
+        (serie["recorrencia_id"], mes_atual(), hoje_iso()))
+    return {
+        **serie,
+        "so_atrasadas": True,
+        "abertas": list(atrasadas),
+        "quantas": len(atrasadas),
+        "total": round(sum(float(t["valor"]) for t in atrasadas), 2),
+        "primeira": atrasadas[0]["competencia"] if atrasadas else "",
+        "ultima": atrasadas[-1]["competencia"] if atrasadas else "",
+        # Sugestão de quando começar: junto com o próximo mês que ainda vai vencer.
+        "proximo_vencimento": seguinte["vencimento"] if seguinte else hoje_iso(),
+    }
+
+
 def pode_reparcelar(titulo_id: int) -> tuple[bool, str]:
     """Dá para mexer nas parcelas desta conta? Quando não dá, por quê."""
     titulo = obter_titulo(titulo_id)
@@ -3689,11 +3722,11 @@ def pode_reparcelar(titulo_id: int) -> tuple[bool, str]:
     if titulo["status"] != "ABERTO":
         return False, ("Esta conta já foi paga ou cancelada. Desfaça o pagamento antes"
                        " de mexer nas parcelas.")
-    serie = serie_do_titulo(titulo_id)
-    if serie["e_fixa"] and not serie["tem_prazo"]:
-        return False, ("Esta é uma conta fixa sem prazo — ela não tem um total a dividir."
-                       " Para mudar o valor dela, use 'Contas fixas'.")
-    if not serie["abertas"]:
+    base = base_do_reparcelamento(titulo_id)
+    if base["so_atrasadas"] and not base["abertas"]:
+        return False, ("Esta é uma conta fixa sem prazo e está em dia — não há atraso"
+                       " para dividir. Para mudar o valor dela, use 'Contas fixas'.")
+    if not base["abertas"]:
         return False, "Não há parcelas em aberto nesta conta."
     return True, ""
 
@@ -3718,7 +3751,8 @@ def reparcelar(titulo_id: int, parcelas: int, primeiro_vencimento: str,
                                 f" {PARCELAS_MAXIMAS}.")
     _validar_data(primeiro_vencimento)
 
-    serie = serie_do_titulo(titulo_id)
+    serie = base_do_reparcelamento(titulo_id)
+    so_atrasadas = serie["so_atrasadas"]
     modelo = serie["titulo"]
     total = round(serie["total"] if valor_total is None else float(valor_total), 2)
     if total <= 0:
@@ -3740,18 +3774,28 @@ def reparcelar(titulo_id: int, parcelas: int, primeiro_vencimento: str,
         estornar_provisao(aberta["id"])
 
     with db.transaction() as conn:
-        if serie["recorrencia_id"]:
-            anterior = _mes_anterior(serie["primeira"])
-            conn.execute("UPDATE recorrencia SET ativo = 0, fim = ? WHERE id = ?",
-                         (anterior, serie["recorrencia_id"]))
-        for aberta in serie["abertas"]:
-            conn.execute("DELETE FROM titulo WHERE id = ?", (aberta["id"],))
+        if so_atrasadas:
+            # A conta continua se repetindo. Os meses atrasados não são apagados,
+            # e sim cancelados com a marca do acordo: continuam existindo para a
+            # geração automática não recriá-los, e ficam no histórico.
+            for aberta in serie["abertas"]:
+                conn.execute(
+                    "UPDATE titulo SET status = 'CANCELADO',"
+                    " observacao = TRIM(COALESCE(observacao, '') || ' ' || ?) WHERE id = ?",
+                    (f"[atraso renegociado em {parcelas}x]", aberta["id"]))
+        else:
+            if serie["recorrencia_id"]:
+                anterior = _mes_anterior(serie["primeira"])
+                conn.execute("UPDATE recorrencia SET ativo = 0, fim = ? WHERE id = ?",
+                             (anterior, serie["recorrencia_id"]))
+            for aberta in serie["abertas"]:
+                conn.execute("DELETE FROM titulo WHERE id = ?", (aberta["id"],))
 
+        nome = f"{serie['nome']} — atrasado" if so_atrasadas else serie["nome"]
         criados = []
         for numero, vencimento in enumerate(vencimentos, start=1):
             valor = round(parcela + (sobra if numero == 1 else 0.0), 2)
-            descricao = (serie["nome"] if parcelas == 1
-                         else f"{serie['nome']} ({numero}/{parcelas})")
+            descricao = nome if parcelas == 1 else f"{nome} ({numero}/{parcelas})"
             criados.append(conn.execute(
                 "INSERT INTO titulo (tipo, descricao, pessoa, valor, vencimento,"
                 " competencia, conta_id, centro_custo_id, observacao, multa_pct,"
@@ -3766,6 +3810,7 @@ def reparcelar(titulo_id: int, parcelas: int, primeiro_vencimento: str,
 
     return {
         "nome": serie["nome"],
+        "so_atrasadas": so_atrasadas,
         "substituidas": serie["quantas"],
         "total_antes": serie["total"],
         "total_agora": total,
@@ -3781,7 +3826,7 @@ def reparcelar(titulo_id: int, parcelas: int, primeiro_vencimento: str,
 
 def sugestoes_de_parcelamento(titulo_id: int) -> list[dict]:
     """Atalhos para o diálogo: as divisões que se escolheria de qualquer jeito."""
-    serie = serie_do_titulo(titulo_id)
+    serie = base_do_reparcelamento(titulo_id)
     if not serie["abertas"]:
         return []
     total = serie["total"]

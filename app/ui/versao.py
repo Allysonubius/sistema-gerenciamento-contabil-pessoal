@@ -14,7 +14,7 @@ from tkinter import messagebox, ttk
 from app import atualizacao, instalacao
 from app.config import DATA_DIR
 from app.ui.theme import CORES, FONTE
-from app.ui.widgets import Cabecalho, centralizar
+from app.ui.widgets import Cabecalho, centralizar, trazer_para_frente
 
 
 class JanelaNovaVersao(tk.Toplevel):
@@ -87,9 +87,7 @@ class JanelaNovaVersao(tk.Toplevel):
 
         self._explicar()
         centralizar(self, 680, 620)
-        self.lift()
-        self.attributes("-topmost", True)
-        self.after(500, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        trazer_para_frente(self, 0.5)
         self.grab_set()
         self.focus_force()
 

@@ -12,7 +12,7 @@ from tkinter import ttk
 
 from app.config import APP_NAME
 from app.ui.theme import CORES, FONTE
-from app.ui.widgets import centralizar
+from app.ui.widgets import centralizar, trazer_para_frente
 
 
 class _Caixa(tk.Toplevel):
@@ -38,9 +38,7 @@ class _Caixa(tk.Toplevel):
 
     def apresentar(self, foco=None) -> None:
         centralizar(self, *self._tamanho)
-        self.lift()
-        self.attributes("-topmost", True)
-        self.after(400, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        trazer_para_frente(self, 0.4)
         self.grab_set()
         (foco or self).focus_force()
         self.wait_window(self)

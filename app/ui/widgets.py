@@ -1370,7 +1370,25 @@ def centralizar(janela: tk.Misc, largura: int, altura: int) -> None:
     y = base_y + (base_h - altura) // 2
     x = max(0, min(x, tela_largura - largura))
     y = max(0, min(y, tela_altura - altura))
-    janela.geometry(f"{largura}x{altura}+{x}+{y}")
+    geometria = f"{largura}x{altura}+{x}+{y}"
+    janela._geometria_pedida = geometria      # para trazer_para_frente reaplicar
+    janela.geometry(geometria)
+
+
+def trazer_para_frente(janela: tk.Misc, segundos: float = 0.4) -> None:
+    """Põe a janela na frente de tudo por um instante, sem tirá-la do lugar.
+
+    No Windows, ligar ``-topmost`` numa janela que ainda não apareceu joga-a
+    para o canto superior esquerdo da tela, desfazendo o ``centralizar``. Por
+    isso a posição pedida é aplicada de novo logo depois.
+    """
+    janela.lift()
+    janela.attributes("-topmost", True)
+    geometria = getattr(janela, "_geometria_pedida", None)
+    if geometria:
+        janela.geometry(geometria)
+    janela.after(int(segundos * 1000),
+                 lambda: janela.winfo_exists() and janela.attributes("-topmost", False))
 
 
 def rotulo_campo(master, texto: str, dica: str = "", fundo_branco: bool = False) -> ttk.Frame:
