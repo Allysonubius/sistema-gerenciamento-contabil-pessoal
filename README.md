@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 795 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 806 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -539,6 +539,25 @@ quatro pontos em que os relatórios discordavam do resto da ferramenta:
   total, na mesma tabela. Agora todas dividem pelos meses da janela.
 - **Ganhos e gastos**, num período sem nada recebido, mostrava porcentagens absurdas. Sem o
   que entrou não há peso a medir, e a coluna mostra um traço.
+
+## Várias linhas de uma vez
+
+Em todas as tabelas dá para selecionar várias linhas: **Ctrl + clique** escolhe uma a uma,
+**Shift + clique** escolhe um trecho, **Ctrl + A** escolhe tudo. Com mais de uma linha
+selecionada, aparece embaixo da tabela quantas são e a **soma de cada coluna de valor** —
+sem conta de cabeça. Uma coluna com "—" no meio não é somada pela metade.
+
+As ações valem para todas as selecionadas:
+
+- **Contas a pagar**: *Apagar*, *Marcar como pago*, *Marcar como não pago* e *Cancelar
+  conta*. Antes de agir, a ferramenta mostra quais são e quanto somam. Pagar várias abre a
+  lista com todas marcadas (desmarque as que não vai pagar) e depois uma janela por conta. As
+  já pagas ficam fora do *Apagar*: o pagamento precisa ser desfeito antes. Apagar várias
+  contas fixas apaga só os meses selecionados; a repetição continua.
+- **Entradas e saídas**: *Apagar* e *Conferido* em lote.
+
+O que a regra recusa (uma conta já paga, um registro gerado por outro lugar) é listado ao
+fim, com o motivo; o resto é feito.
 
 ## A atrasada e a do mês, numa linha só
 

@@ -697,6 +697,37 @@ class Financeiro(ttk.Frame):
             return None
         return int(item)
 
+    def _ids_selecionados(self) -> list[int]:
+        """Os títulos por trás das linhas selecionadas, na ordem da lista.
+
+        A linha que junta meses vale por todos os meses que ela soma.
+        """
+        ids: list[int] = []
+        for item in self.tabela.selecionados():
+            for titulo_id in self._grupos.get(item, [int(item)]):
+                if titulo_id not in ids:
+                    ids.append(titulo_id)
+        return ids
+
+    @staticmethod
+    def _status_de(titulo_id: int) -> str | None:
+        titulo = services.obter_titulo(titulo_id)
+        return titulo["status"] if titulo is not None else None
+
+    def _varias_linhas(self) -> bool:
+        return len(self.tabela.selecionados()) > 1
+
+    def _resumo_dos(self, titulos: list) -> str:
+        total = round(sum(float(t["valor"]) for t in titulos), 2)
+        return f"{len(titulos)} conta(s), somando {services.moeda(total)}"
+
+    def _lista_curta(self, titulos: list, limite: int = 8) -> str:
+        linhas = [f"• {t['descricao']} — {services.mes_curto(t['competencia'] or t['vencimento'][:7])}"
+                  f" — {services.moeda(t['valor'])}" for t in titulos[:limite]]
+        if len(titulos) > limite:
+            linhas.append(f"• … e mais {len(titulos) - limite}")
+        return "\n".join(linhas)
+
     def novo(self) -> None:
         DialogoTitulo(self, None, self._apos)
 
@@ -846,20 +877,34 @@ class Financeiro(ttk.Frame):
         titulo_id = self._selecionado()
         if not titulo_id:
             return
-        if self._status_selecionado() == "CANCELADO":
+        varias = self._varias_linhas()
+        if not varias and self._status_selecionado() == "CANCELADO":
             messagebox.showinfo("Marcar como pago", "Esta conta está cancelada.", parent=self)
             return
-        juntos = self._grupos.get(str(titulo_id), [])
+        juntos = (self._ids_selecionados() if varias
+                  else self._grupos.get(str(titulo_id), []))
+        if varias:
+            juntos = [i for i in juntos if self._status_de(i) == "ABERTO"]
+            if not juntos:
+                perguntas.avisar(self, "Marcar como pago",
+                                 "Nenhuma das linhas selecionadas está em aberto.")
+                return
+            if len(juntos) == 1:
+                DialogoBaixa(self, juntos[0], lambda: self._apos_pagar(juntos[0]))
+                return
         if len(juntos) > 1:
             titulos = [services.obter_titulo(i) for i in juntos]
             total = round(sum(float(t["valor"]) for t in titulos), 2)
             por_id = {t["id"]: t for t in titulos}
             hoje = services.hoje_iso()
 
-            def item(t: dict, marcado: bool) -> tuple:
+            def item(t, marcado: bool) -> tuple:
                 mes = services.mes_curto(t["competencia"] or t["vencimento"][:7])
                 vencida = t["vencimento"] < hoje
-                return (f"{mes}  —  {services.moeda(t['valor'])}",
+                rotulo = f"{mes}  —  {services.moeda(t['valor'])}"
+                if varias:
+                    rotulo = f"{t['descricao']}  —  {rotulo}"
+                return (rotulo,
                         f"Vence {services.para_br(t['vencimento'])}"
                         + ("  ·  já venceu" if vencida else ""),
                         t["id"], marcado)
@@ -869,13 +914,18 @@ class Financeiro(ttk.Frame):
                 return (f"Vai pagar {len(ids)} de {len(titulos)}:"
                         f" {services.moeda(soma)}")
 
+            if varias:
+                # Quem selecionou várias linhas quer pagar todas: vêm marcadas.
+                pergunta = (f"{len(titulos)} contas em aberto selecionadas, somando"
+                            f" {services.moeda(total)}. Desmarque as que não vai pagar.")
+            else:
+                pergunta = (f"Esta linha junta {len(juntos)} meses de"
+                            f" '{titulos[0]['descricao']}', somando"
+                            f" {services.moeda(total)}. Marque quais você está pagando.")
             escolhidos = perguntas.marcar(
-                self, "Marcar como pago",
-                f"Esta linha junta {len(juntos)} meses de"
-                f" '{titulos[0]['descricao']}', somando {services.moeda(total)}."
-                " Marque quais você está pagando.",
-                [item(t, n == 0) for n, t in enumerate(titulos)],
-                detalhe="Abre uma janela por mês marcado, na ordem, para conferir a"
+                self, "Marcar como pago", pergunta,
+                [item(t, varias or n == 0) for n, t in enumerate(titulos)],
+                detalhe="Abre uma janela por conta marcada, na ordem, para conferir a"
                         " conta e a data de cada pagamento. Fechar uma janela"
                         " interrompe as seguintes.",
                 resumo=resumo)
@@ -942,7 +992,48 @@ class Financeiro(ttk.Frame):
         self._apos()
         self._notificar_estorno(resultado)
 
+    def _em_lote(self, titulo: str, ids: list[int], acao, feito: str) -> None:
+        """Aplica ``acao`` a cada título; os que a regra recusa são contados à parte."""
+        certos, recusados = 0, []
+        for titulo_id in ids:
+            try:
+                acao(titulo_id)
+                certos += 1
+            except services.RegraNegocioError as erro:
+                atual = services.obter_titulo(titulo_id)
+                nome = atual["descricao"] if atual is not None else f"#{titulo_id}"
+                recusados.append(f"• {nome}: {erro}")
+        self._apos()
+        if recusados:
+            perguntas.avisar(self, titulo, "\n".join(recusados[:8])
+                             + (f"\n… e mais {len(recusados) - 8}" if len(recusados) > 8 else ""),
+                             destaque=f"{certos} {feito}; {len(recusados)} não puderam ser.")
+        else:
+            self.app.notificar(f"{certos} conta(s) {feito}.")
+
+    def _estornar_varias(self) -> None:
+        titulos = [t for t in (services.obter_titulo(i) for i in self._ids_selecionados())
+                   if t is not None and t["status"] == "QUITADO"]
+        if not titulos:
+            perguntas.avisar(self, "Marcar como não pago",
+                             "Nenhuma das linhas selecionadas está paga.")
+            return
+        if perguntas.escolher(
+                self, "Marcar como não pago",
+                f"Desfazer o pagamento de {self._resumo_dos(titulos)}?",
+                [("Não, deixar como está", "", None),
+                 ("Sim, voltar todas para Em aberto",
+                  "O dinheiro volta para a conta de onde saiu e o registro de cada"
+                  " pagamento é removido.", "sim")],
+                detalhe=self._lista_curta(titulos)) != "sim":
+            return
+        self._em_lote("Marcar como não pago", [t["id"] for t in titulos],
+                      services.estornar_titulo, "voltaram para Em aberto")
+
     def estornar(self) -> None:
+        if self._varias_linhas():
+            self._estornar_varias()
+            return
         titulo_id = self._selecionado()
         if not titulo_id:
             return
@@ -973,6 +1064,25 @@ class Financeiro(ttk.Frame):
         self._ajustar_botao_pagamento()
 
     def cancelar(self) -> None:
+        if self._varias_linhas():
+            titulos = [t for t in (services.obter_titulo(i) for i in self._ids_selecionados())
+                       if t is not None and t["status"] == "ABERTO"]
+            if not titulos:
+                perguntas.avisar(self, "Cancelar contas",
+                                 "Nenhuma das linhas selecionadas está em aberto.")
+                return
+            if perguntas.escolher(
+                    self, "Cancelar contas",
+                    f"Cancelar {self._resumo_dos(titulos)}?",
+                    [("Não, deixar como está", "", None),
+                     ("Sim, cancelar todas",
+                      "Ficam guardadas no histórico, mas deixam de ser cobradas nos"
+                      " totais.", "sim")],
+                    detalhe=self._lista_curta(titulos)) != "sim":
+                return
+            self._em_lote("Cancelar contas", [t["id"] for t in titulos],
+                          services.cancelar_titulo, "canceladas")
+            return
         titulo_id = self._selecionado()
         if not titulo_id:
             return
@@ -1010,6 +1120,9 @@ class Financeiro(ttk.Frame):
         quer apagar só novembro. Antes, a conta fixa continuava ativa e os meses
         de fora da tela sobreviviam ao gesto: cancelar virava tarefa mensal.
         """
+        if self._varias_linhas():
+            self._excluir_varias()
+            return
         titulo_id = self._selecionado()
         if not titulo_id:
             return
@@ -1051,6 +1164,40 @@ class Financeiro(ttk.Frame):
             messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
             return
         self._apos()
+
+    def _excluir_varias(self) -> None:
+        """Apaga de uma vez as contas selecionadas.
+
+        Só as selecionadas: as contas fixas continuam se repetindo nos meses
+        seguintes. Parar uma série inteira é decisão de uma conta por vez.
+        As já pagas não são apagadas — o pagamento precisa ser desfeito antes.
+        """
+        titulos = [t for t in (services.obter_titulo(i) for i in self._ids_selecionados())
+                   if t is not None]
+        pagas = [t for t in titulos if t["status"] == "QUITADO"]
+        apagaveis = [t for t in titulos if t["status"] != "QUITADO"]
+        if not apagaveis:
+            perguntas.avisar(self, "Apagar contas",
+                             "Todas as selecionadas já foram pagas. Desfaça o pagamento"
+                             " antes de apagar.")
+            return
+        detalhe = self._lista_curta(apagaveis)
+        if pagas:
+            detalhe += (f"\n\n{len(pagas)} já paga(s) ficam de fora: desfaça o pagamento"
+                        " antes de apagar.")
+        if any(t["recorrencia_id"] for t in apagaveis):
+            detalhe += ("\n\nAs contas fixas continuam se repetindo nos próximos meses;"
+                        " só os meses selecionados saem.")
+        if perguntas.escolher(
+                self, "Apagar contas",
+                f"Apagar definitivamente {self._resumo_dos(apagaveis)}?",
+                [("Não, deixar como está", "", None),
+                 (f"Sim, apagar as {len(apagaveis)}", "Esta ação não pode ser desfeita.",
+                  "sim")],
+                detalhe=detalhe) != "sim":
+            return
+        self._em_lote("Apagar contas", [t["id"] for t in apagaveis],
+                      services.excluir_titulo, "apagadas")
 
     def _apos(self) -> None:
         self.recarregar()

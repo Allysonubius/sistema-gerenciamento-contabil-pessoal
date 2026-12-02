@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from app import db, services
 from app.services import Partida
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import (AutoConsulta, BarraFiltro, Cabecalho, CampoData, CampoValor,
                             SeletorConta, Tabela, centralizar)
@@ -202,16 +203,18 @@ class Lancamentos(ttk.Frame):
     # ------------------------------------------------------------------ #
     def alternar_conferido(self) -> None:
         """Marca ou desmarca a linha escolhida como já vista no extrato."""
-        item = self.tabela.selecionado()
-        if not item:
+        itens = self.tabela.selecionados()
+        if not itens:
             messagebox.showinfo("Conferir", "Escolha antes uma linha da lista.", parent=self)
             return
-        atual = self.tabela.tree.set(item, "conferido") == "sim"
+        # Várias linhas: se alguma ainda não foi conferida, marca todas;
+        # se todas já foram, desmarca todas.
+        marcar = any(self.tabela.tree.set(i, "conferido") != "sim" for i in itens)
         try:
-            services.marcar_conferido(int(item), not atual)
+            for item in itens:
+                services.marcar_conferido(int(item), marcar)
         except services.RegraNegocioError as erro:
             messagebox.showwarning("Não foi possível", str(erro), parent=self)
-            return
         self.recarregar()
 
     def conferir_periodo(self) -> None:
@@ -259,7 +262,41 @@ class Lancamentos(ttk.Frame):
             return
         JanelaComprovantes(self, int(item), self.recarregar)
 
+    def _excluir_varios(self, itens: list[str]) -> None:
+        linhas = [self.tabela.tree.item(i, "values") for i in itens]
+        lista = "\n".join(f"• {v[0]} — {v[2]} — {v[5]}" for v in linhas[:8])
+        if len(linhas) > 8:
+            lista += f"\n• … e mais {len(linhas) - 8}"
+        soma = self.tabela.soma_da_selecao().get("valor")
+        resumo = f"{len(itens)} registros" + (
+            f" (saldo {services.moeda(soma)})" if soma is not None else "")
+        if perguntas.escolher(
+                self, "Apagar registros", f"Apagar definitivamente {resumo}?",
+                [("Não, deixar como está", "", None),
+                 (f"Sim, apagar os {len(itens)}", "Esta ação não pode ser desfeita.",
+                  "sim")],
+                detalhe=lista) != "sim":
+            return
+        apagados, recusados = 0, []
+        for item, valores in zip(itens, linhas):
+            try:
+                services.excluir_lancamento(int(item))
+                apagados += 1
+            except services.RegraNegocioError as erro:
+                recusados.append(f"• {valores[2]}: {erro}")
+        self._apos_salvar()
+        if recusados:
+            perguntas.avisar(self, "Apagar registros", "\n".join(recusados[:8]),
+                             destaque=f"{apagados} apagado(s); {len(recusados)} não"
+                                      " puderam ser apagados aqui.")
+        else:
+            self.app.notificar(f"{apagados} registro(s) apagado(s).")
+
     def excluir(self) -> None:
+        itens = self.tabela.selecionados()
+        if len(itens) > 1:
+            self._excluir_varios(itens)
+            return
         item = self.tabela.selecionado()
         if not item:
             messagebox.showinfo("Apagar", "Escolha antes uma linha da lista.", parent=self)

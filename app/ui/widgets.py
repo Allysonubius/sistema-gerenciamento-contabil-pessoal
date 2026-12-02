@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 import tkinter as tk
 from datetime import date, timedelta
 from tkinter import messagebox, ttk
@@ -727,11 +728,13 @@ class Tabela(ttk.Frame):
 
     def __init__(self, master, colunas: Iterable[tuple[str, str, int, str]],
                  on_duplo_clique: Callable[[str], None] | None = None, altura: int = 14,
-                 largura_livre: bool = False, selecao_multipla: bool = False):
+                 largura_livre: bool = False, selecao_multipla: bool = True):
         super().__init__(master, style="Superficie.TFrame", padding=1)
         self.configure(relief="solid", borderwidth=1)
         self.colunas = list(colunas)
         ids = [c[0] for c in self.colunas]
+        # Várias linhas de uma vez (Ctrl/Shift + clique, Ctrl+A): para apagar,
+        # pagar ou só somar um punhado de itens sem fazer conta de cabeça.
         self.tree = ttk.Treeview(self, columns=ids, show="headings", height=altura,
                                  selectmode="extended" if selecao_multipla else "browse")
         for cid, titulo, largura, alinhamento in self.colunas:
@@ -771,6 +774,72 @@ class Tabela(ttk.Frame):
             self.tree.bind("<Double-1>", lambda _e: self._acionar(on_duplo_clique))
             self.tree.bind("<Return>", lambda _e: self._acionar(on_duplo_clique))
 
+        # Soma do que está selecionado: aparece quando há mais de uma linha.
+        self.lbl_selecao = ttk.Label(self, style="DicaSuperficie.TLabel", anchor="w",
+                                     padding=(8, 4))
+        if selecao_multipla:
+            self.tree.bind("<<TreeviewSelect>>", lambda _e: self.atualizar_soma(), add="+")
+            self.tree.bind("<Control-a>", self._selecionar_tudo)
+            self.tree.bind("<Control-A>", self._selecionar_tudo)
+
+    # ------------------------------------------------------------------ #
+    def _selecionar_tudo(self, _evento=None):
+        self.tree.selection_set(self.tree.get_children())
+        return "break"
+
+    def selecionados(self) -> list[str]:
+        """Todas as linhas selecionadas, na ordem em que aparecem na lista."""
+        escolhidas = set(self.tree.selection())
+        return [i for i in self.tree.get_children() if i in escolhidas]
+
+    @staticmethod
+    def _numero(texto: str) -> float | None:
+        """Lê um valor como '- R$ 1.234,56' ou '120,00 ▼'. None se não for valor."""
+        achado = re.search(r"(-)?\s*(?:R\$\s*)?(-)?\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})",
+                           str(texto))
+        if not achado:
+            return None
+        valor = float(achado.group(3).replace(".", "").replace(",", "."))
+        return -valor if (achado.group(1) or achado.group(2)) else valor
+
+    def soma_da_selecao(self) -> dict[str, float]:
+        """Soma, por coluna de valor, das linhas selecionadas.
+
+        Só entram as colunas de números (alinhadas à direita) em que todas as
+        linhas selecionadas têm um valor — uma coluna com "—" no meio não é
+        somada pela metade.
+        """
+        itens = self.selecionados()
+        somas: dict[str, float] = {}
+        for cid, _titulo, _largura, alinhamento in self.colunas:
+            if alinhamento != "e":
+                continue
+            total, valida = 0.0, True
+            for item in itens:
+                numero = self._numero(self.tree.set(item, cid))
+                if numero is None:
+                    valida = False
+                    break
+                total += numero
+            if valida and itens:
+                somas[cid] = round(total, 2)
+        return somas
+
+    def atualizar_soma(self) -> None:
+        itens = self.selecionados()
+        if len(itens) < 2:
+            self.lbl_selecao.grid_remove()
+            return
+        visiveis = self.tree.cget("displaycolumns")
+        titulos = {c[0]: c[1] for c in self.colunas}
+        partes = [f"{len(itens)} selecionadas"]
+        for cid, total in self.soma_da_selecao().items():
+            if visiveis and visiveis[0] != "#all" and cid not in visiveis:
+                continue
+            partes.append(f"{titulos[cid]}: {services.moeda(total)}")
+        self.lbl_selecao.configure(text="   ·   ".join(partes))
+        self.lbl_selecao.grid(row=2, column=0, columnspan=2, sticky="ew")
+
     def definir_texto_vazio(self, texto: str) -> None:
         self._texto_vazio = texto
 
@@ -794,6 +863,7 @@ class Tabela(ttk.Frame):
 
     def limpar(self) -> None:
         self.tree.delete(*self.tree.get_children())
+        self.lbl_selecao.grid_remove()
 
     def inserir(self, valores: Iterable, iid: str | int | None = None,
                 tags: tuple[str, ...] = ()) -> str:

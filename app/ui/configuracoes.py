@@ -861,7 +861,8 @@ class JanelaTrilha(tk.Toplevel):
         self.lbl_partidas = ttk.Label(corpo, style="DicaSuperficie.TLabel", wraplength=900,
                                       justify="left")
         self.lbl_partidas.pack(anchor="w", pady=(10, 0))
-        self.tabela.tree.bind("<<TreeviewSelect>>", lambda _e: self._mostrar_partidas())
+        self.tabela.tree.bind("<<TreeviewSelect>>", lambda _e: self._mostrar_partidas(),
+                              add="+")
 
         self.recarregar()
         centralizar(self, 1060, 640)
