@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 866 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 879 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -751,6 +751,18 @@ separada para não travar nada, as taxas oficiais:
 
 Nada seu sai daqui: só a pergunta "qual é a taxa de hoje". Sem internet, vale a última
 consulta, e a tela diz de quando ela é.
+
+Quando algo dá errado, a consulta não desiste de tudo:
+
+- Cada índice tenta mais de um caminho na API do Banco Central — o SGS às vezes responde
+  "304" numa série sem ter sido perguntado; o IPCA de 12 meses ainda pode ser composto
+  pela série mensal.
+- Erro passageiro (servidor fora, demora) ganha mais uma tentativa.
+- Uma fonte com problema não derruba as outras: o que falhou mantém o valor da consulta
+  anterior, e a tela diz qual e por quê. Se nada veio novo, é falha mesmo — e a consulta
+  guardada segue com a data verdadeira dela.
+- As mensagens são em português: "sem internet", "o servidor não respondeu em 25
+  segundos", "o servidor está com problema agora" — não o texto técnico do erro.
 
 As abas:
 

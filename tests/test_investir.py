@@ -7,6 +7,8 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import socket
+import urllib.error
 
 import pytest
 
@@ -34,7 +36,8 @@ CSV = (
     "Tesouro IGPM+ com Juros Semestrais;01/01/2031;08/12/2026;6,00;6,10;5000,00;1;1\n"
     "Tesouro Selic;01/03/2031;05/12/2026;0,11;0,12;20300,00;20290,00;20290,00\n"
 )
-SGS = {432: [{"data": "09/12/2026", "valor": "13.75"}],
+SGS = {433: [{"data": f"01/{m:02d}/2026", "valor": "0.38"} for m in range(1, 13)],
+       432: [{"data": "09/12/2026", "valor": "13.75"}],
        12: [{"data": "08/12/2026", "valor": "0.050788"}],
        13522: [{"data": "01/10/2026", "valor": "4.63"}]}
 
@@ -51,22 +54,39 @@ class _Resposta(io.BytesIO):
 def rede(monkeypatch, _modulos):
     """Responde como as fontes oficiais; conta o que foi pedido."""
     pedidos = []
-    estado = {"publicado": "2026-12-09T10:21:14", "falhar": False}
+    # sgs_304: séries que dão 304 em "ultimos/1"; sgs_fora: séries que falham
+    # por qualquer caminho; tesouro_fora: o portal do Tesouro não responde;
+    # passageiro: quantos 503 dar antes de responder.
+    estado = {"publicado": "2026-12-09T10:21:14", "falhar": False, "sgs_304": set(),
+              "sgs_fora": set(), "tesouro_fora": False, "passageiro": 0}
+
+    def http(codigo):
+        return urllib.error.HTTPError("u", codigo, "erro", {}, None)
 
     def abrir(url):
         pedidos.append(url)
         if estado["falhar"]:
-            raise OSError("sem internet")
-        if "resource_show" in url:
-            return _Resposta(json.dumps({"result": {
-                "last_modified": estado["publicado"],
-                "url": "https://exemplo/taxas.csv"}}).encode())
-        if url.endswith(".csv"):
+            raise urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+        if estado["passageiro"]:
+            estado["passageiro"] -= 1
+            raise http(503)
+        if "resource_show" in url or url.endswith(".csv"):
+            if estado["tesouro_fora"]:
+                raise http(503)
+            if "resource_show" in url:
+                return _Resposta(json.dumps({"result": {
+                    "last_modified": estado["publicado"],
+                    "url": "https://exemplo/taxas.csv"}}).encode())
             return _Resposta(CSV.encode("latin-1"))
         codigo = int(url.split("bcdata.sgs.")[1].split("/")[0])
+        if codigo in estado["sgs_fora"]:
+            raise http(304)
+        if codigo in estado["sgs_304"] and "ultimos/1?" in url:
+            raise http(304)
         return _Resposta(json.dumps(SGS[codigo]).encode())
 
     monkeypatch.setattr(mercado, "_abrir", abrir)
+    monkeypatch.setattr(mercado, "ESPERA_ENTRE_TENTATIVAS_S", 0)
     return pedidos, estado
 
 
@@ -124,6 +144,104 @@ def test_sem_internet_fica_a_ultima_consulta(sistema, rede):
     dados, falha = mercado.atualizar_se_preciso(forcar=True)
     assert dados is not None and dados["tesouro"]["titulos"]
     assert "Não consegui" in falha
+
+
+# --------------------------------------------------------------------------- #
+# Quando algo dá errado
+# --------------------------------------------------------------------------- #
+def test_304_do_banco_central_tenta_outro_caminho(rede):
+    """O SGS às vezes responde 304 sem ter sido perguntado — numa série só."""
+    _pedidos, estado = rede
+    estado["sgs_304"] = {13522}
+    avisos = []
+    indices = mercado.consultar_indices(avisos=avisos)
+    assert indices["ipca_12m"] == 4.63
+    assert avisos == [], "achou o dado por outro caminho: nada a avisar"
+
+
+def test_ipca_cai_para_a_serie_mensal(rede):
+    _pedidos, estado = rede
+    estado["sgs_fora"] = {13522}
+    indices = mercado.consultar_indices()
+    assert indices["ipca_12m"] == pytest.approx(((1.0038 ** 12) - 1) * 100, abs=0.01)
+
+
+def test_indice_fora_mantem_o_anterior_e_avisa(rede):
+    _pedidos, estado = rede
+    estado["sgs_fora"] = {432}
+    avisos = []
+    indices = mercado.consultar_indices({"selic": 12.5, "selic_data": "2026-12-01"}, avisos)
+    assert indices["selic"] == 12.5 and indices["cdi"] > 0
+    assert len(avisos) == 1 and avisos[0].startswith("Selic: mantido")
+    assert "304" in avisos[0] and "HTTP Error" not in avisos[0]
+
+
+def test_indice_fora_sem_anterior_falha_com_mensagem_clara(rede):
+    _pedidos, estado = rede
+    estado["sgs_fora"] = {432}
+    with pytest.raises(mercado.FalhaNaConsulta, match="^Selic: "):
+        mercado.consultar_indices()
+
+
+def test_tesouro_fora_mantem_as_taxas_e_atualiza_os_indices(sistema, rede):
+    _pedidos, estado = rede
+    mercado.consultar()
+    estado["tesouro_fora"] = True
+    dados = mercado.buscar(mercado.guardado())
+    assert dados["tesouro"]["titulos"], "as taxas anteriores continuam"
+    assert any(a.startswith("Tesouro Direto: mantidas") for a in dados["avisos"])
+    assert dados["indices"]["selic"] == 13.75
+
+
+def test_erro_passageiro_ganha_outra_tentativa(rede):
+    _pedidos, estado = rede
+    estado["passageiro"] = 1                 # um 503, depois responde
+    assert mercado.consultar_indices()["selic"] == 13.75
+
+
+@pytest.mark.parametrize("erro, trecho", [
+    (urllib.error.HTTPError("u", 304, "x", {}, None), "sem os dados"),
+    (urllib.error.HTTPError("u", 503, "x", {}, None), "com problema agora"),
+    (urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")), "Sem internet"),
+    (urllib.error.URLError(TimeoutError("timed out")), "não respondeu"),
+    (FileNotFoundError(2, "No such file", r"C:\Temp\_MEI123\base_library.zip"),
+     "Feche o programa"),
+])
+def test_erros_ditos_em_portugues(erro, trecho):
+    texto = mercado.explicar_erro(erro, "Banco Central")
+    assert trecho in texto
+    assert "Errno" not in texto and "HTTP Error" not in texto
+
+
+def test_sem_internet_diz_sem_internet(sistema, rede):
+    _pedidos, estado = rede
+    mercado.consultar()
+    estado["falhar"] = True
+    antes = mercado.guardado()["consultado_em"]
+    _dados, falha = mercado.atualizar_se_preciso(forcar=True)
+    assert "Sem internet" in falha
+    assert mercado.guardado()["consultado_em"] == antes, \
+        "nada veio novo: a consulta guardada mantém a data verdadeira"
+
+
+def test_tela_nunca_fica_presa_em_consultando(sistema, contas, rede, raiz_tk, monkeypatch):
+    """Um erro inesperado na linha da rede vira mensagem, não tela travada."""
+    modulo = importlib.reload(importlib.import_module("app.ui.investir"))
+    monkeypatch.setattr(modulo.mercado, "buscar",
+                        lambda _a: (_ for _ in ()).throw(RuntimeError("inesperado")))
+    tela = modulo.Investir(raiz_tk, AppFalso())
+    try:
+        tela.atualizar_mercado(forcar=True)
+        for _ in range(200):
+            raiz_tk.update()
+            if not tela._buscando:
+                break
+            import time
+            time.sleep(0.02)
+        assert not tela._buscando
+        assert "Não consegui consultar agora" in tela.lbl_status.cget("text")
+    finally:
+        tela.destroy()
 
 
 # --------------------------------------------------------------------------- #

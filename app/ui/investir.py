@@ -6,6 +6,7 @@ os seus números; não diz onde aplicar — isso é decisão de quem aplica.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import tkinter as tk
 from tkinter import ttk
@@ -188,10 +189,13 @@ class Investir(ttk.Frame):
         anterior = mercado.guardado()
 
         def trabalhar():
+            # Qualquer erro vira resposta: a consulta nunca pode ficar presa
+            # em "consultando", nem derrubar a tela.
             try:
                 self._resultado_rede = {"dados": mercado.buscar(anterior)}
-            except mercado.ERROS_DE_REDE as erro:
-                self._resultado_rede = {"erro": str(erro)}
+            except Exception as erro:  # noqa: BLE001
+                logging.info("Consulta ao mercado falhou: %r", erro)
+                self._resultado_rede = {"erro": mercado.explicar_erro(erro)}
 
         threading.Thread(target=trabalhar, daemon=True).start()
         self.after(INTERVALO_CHECAGEM_MS, self._esperar_rede)
@@ -206,10 +210,8 @@ class Investir(ttk.Frame):
         self._falha = ""
         if "dados" in resultado:
             mercado.salvar(resultado["dados"])        # o banco, só na linha principal
-            self._falha = ""
         else:
-            self._falha = ("Não consegui consultar agora — mostrando a última consulta."
-                           f" ({resultado['erro']})")
+            self._falha = f"Não consegui consultar agora: {resultado['erro']}"
         self.recarregar()
 
     def recarregar(self) -> None:
@@ -235,8 +237,12 @@ class Investir(ttk.Frame):
         status = (f"Taxas consultadas em {services.para_br(consultado[:10])}"
                   f" às {consultado[11:16]} · Tesouro: pregão de"
                   f" {services.para_br(tesouro.get('data_base') or '')}")
-        self.lbl_status.configure(text=f"{falha}  {status}" if falha else status,
-                                  foreground=CORES["alerta"] if falha else CORES["texto_suave"])
+        # Sucesso parcial: o que veio da consulta anterior é dito, com o motivo.
+        avisos = list(dados.get("avisos") or [])
+        partes = ([falha + " Mostrando a última consulta."] if falha else []) + avisos
+        self.lbl_status.configure(
+            text="  ·  ".join(partes + [status]),
+            foreground=CORES["alerta"] if partes else CORES["texto_suave"])
         self.cartoes["selic"].atualizar(f"{indices['selic']:.2f}%", CORES["texto"],
                                         f"em {services.para_br(indices['selic_data'])}")
         self.cartoes["cdi"].atualizar(f"{indices['cdi']:.2f}%", CORES["texto"],
