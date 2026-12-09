@@ -299,3 +299,35 @@ def test_a_troca_fecha_a_janela_mesmo_se_a_copia_nao_subir(sistema, monkeypatch)
     JanelaFalsa()._trocar_para_a_copia_instalada("C:/qualquer/SistemaContabil.exe")
 
     assert fechou == [True]
+
+
+def test_a_copia_nova_sobe_com_o_ambiente_zerado(sistema, monkeypatch):
+    """Sem isto, a cópia nova usava a pasta temporária da antiga — apagada quando
+    a antiga fechava — e quebrava em "No such file ... base_library.zip"."""
+    import subprocess
+
+    from app import db, instancia
+    from app.ui import main_window
+
+    monkeypatch.setattr(instancia, "liberar", lambda: None)
+    monkeypatch.setattr(db, "fechar", lambda: None)
+    monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("_PYI_PARENT_PROCESS_LEVEL", "1")
+    chamadas = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: chamadas.append(k))
+
+    class JanelaFalsa:
+        _encerrando = False
+        bandeja = type("B", (), {"parar": lambda self: None})()
+        _trocar_para_a_copia_instalada = main_window.Aplicacao._trocar_para_a_copia_instalada
+
+        def destroy(self):
+            pass
+
+    JanelaFalsa()._trocar_para_a_copia_instalada("C:/qualquer/SistemaContabil.exe")
+
+    ambiente = chamadas[0]["env"]
+    assert ambiente["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert not any(c.startswith("_PYI_") or c == "_MEIPASS2" for c in ambiente)
+    assert "PATH" in ambiente or "Path" in ambiente, "o resto do ambiente continua"

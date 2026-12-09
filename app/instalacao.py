@@ -28,6 +28,25 @@ ARGUMENTO_INSTALAR = "--instalar"
 _SEM_JANELA = 0x08000000 if sys.platform == "win32" else 0
 
 
+def ambiente_para_nova_copia(base: dict | None = None) -> dict:
+    """O ambiente para abrir outra cópia do programa (instalada ou atualizada).
+
+    O executável de arquivo único (PyInstaller) se descompacta numa pasta
+    temporária `_MEI...` e deixa variáveis de ambiente apontando para ela. Uma
+    cópia aberta daqui herdava essas variáveis e passava a usar a pasta da
+    cópia antiga — que é apagada quando a antiga fecha. A nova seguia rodando
+    sem os próprios arquivos e quebrava no primeiro módulo carregado depois
+    ("No such file or directory: ...\\_MEI...\\base_library.zip").
+    `PYINSTALLER_RESET_ENVIRONMENT` manda a cópia nova começar do zero.
+    """
+    ambiente = dict(os.environ if base is None else base)
+    for chave in list(ambiente):
+        if chave.startswith("_PYI_") or chave in ("_MEIPASS2", "_PYI_APPLICATION_HOME_DIR"):
+            del ambiente[chave]
+    ambiente["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return ambiente
+
+
 def disponivel() -> bool:
     """Só faz sentido no Windows e rodando pelo executável."""
     return sys.platform == "win32" and getattr(sys, "frozen", False)

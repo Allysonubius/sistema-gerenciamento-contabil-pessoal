@@ -609,6 +609,8 @@ class Aplicacao(tk.Tk):
         import logging
         import subprocess
 
+        from app import instalacao
+
         self._encerrando = True
         try:
             # Cópia forçada, não a do dia: trocar o executável é o momento mais
@@ -625,7 +627,10 @@ class Aplicacao(tk.Tk):
         db.fechar()
         instancia.liberar()
         try:
-            subprocess.Popen([str(destino)], close_fds=True)
+            # Ambiente limpo: sem isto a cópia nova usava a pasta temporária
+            # desta, apagada logo em seguida quando esta fecha.
+            subprocess.Popen([str(destino)], close_fds=True,
+                             env=instalacao.ambiente_para_nova_copia())
             logging.info("Cópia instalada iniciada: %s", destino)
         except OSError as erro:
             logging.exception("Não foi possível abrir a cópia instalada")

@@ -18,9 +18,12 @@ faz as contas; a decisão de onde aplicar é de quem usa.
 from __future__ import annotations
 
 import csv
+import encodings.idna  # noqa: F401 - carregado já, não na primeira consulta
+import http.client  # noqa: F401
 import io
 import json
 import logging
+import ssl  # noqa: F401
 import urllib.error
 import urllib.request
 from datetime import date, datetime

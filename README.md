@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 865 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 866 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -772,6 +772,11 @@ As abas:
 
 É informação e simulação, **não recomendação de investimento**: a ferramenta mostra as
 taxas e faz as contas; onde aplicar é decisão de quem aplica.
+
+Ao instalar ou atualizar, o programa abre a cópia nova com o ambiente do PyInstaller
+zerado (`PYINSTALLER_RESET_ENVIRONMENT`). Sem isso, a cópia nova usava a pasta temporária
+da antiga — apagada quando a antiga fechava — e quebrava no primeiro módulo carregado
+depois, como a primeira consulta às taxas ("No such file … base_library.zip").
 
 ## Caixas da ferramenta, não do Windows
 
