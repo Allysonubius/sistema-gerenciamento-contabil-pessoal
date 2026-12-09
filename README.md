@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 879 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 880 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -924,6 +924,18 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Portable
 | Log | `%LOCALAPPDATA%\SistemaContabil\app.log` |
 
 No modo portátil, tudo vai para `dados\` ao lado do executável.
+
+### Cópia fora do computador (Google Drive, OneDrive, pen drive)
+
+Em **Ajustes**, escolha uma pasta sincronizada: a cada cópia de segurança diária, o
+programa a duplica lá e mantém as 15 mais recentes. Quem envia para a internet é o próprio
+aplicativo da nuvem — o programa só grava na pasta. Vai a cópia de segurança, nunca o
+banco aberto: o arquivo na nuvem nunca fica pela metade.
+
+O **Google Drive para computador** monta o Drive como uma letra de unidade — `G:\Meu Drive`,
+`K:\Meu Drive`… —, e o programa reconhece essas pastas (também "My Drive") e as sugere
+junto com OneDrive e Dropbox. Uma subpasta, como `K:\Meu Drive\sistema`, deixa tudo
+separado do resto do Drive.
 
 ## Atalhos
 

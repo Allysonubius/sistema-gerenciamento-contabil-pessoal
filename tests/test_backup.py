@@ -76,3 +76,17 @@ def test_deteccao_de_pastas_nao_inventa_caminho(sistema, monkeypatch, tmp_path):
     monkeypatch.setenv("OneDrive", str(tmp_path / "não-existe"))
     for pasta in db.pastas_de_nuvem_detectadas():
         assert pasta.is_dir()
+
+
+def test_google_drive_como_letra_de_unidade_e_detectado(sistema, monkeypatch):
+    """O Google Drive para computador monta o Drive como K:\\Meu Drive, por exemplo."""
+    import os
+
+    db = _db(sistema)
+    if os.name != "nt":
+        return
+    existentes = {"K:\\Meu Drive", "G:\\My Drive"}
+    monkeypatch.setattr(db.Path, "is_dir", lambda self: str(self) in existentes)
+    detectadas = {str(p) for p in db.pastas_de_nuvem_detectadas()}
+
+    assert existentes <= detectadas

@@ -958,6 +958,12 @@ def pastas_de_nuvem_detectadas() -> list[Path]:
     for nome in ("OneDrive", "Google Drive", "GoogleDrive", "Dropbox",
                  "Meu Drive", "iCloudDrive"):
         candidatas.append(casa / nome)
+    # O Google Drive para computador monta o Drive como uma letra de unidade
+    # (G:, K:...) com "Meu Drive" — ou "My Drive" — na raiz.
+    if os.name == "nt":
+        for letra in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            for nome in ("Meu Drive", "My Drive"):
+                candidatas.append(Path(f"{letra}:\\") / nome)
 
     vistas: list[Path] = []
     for caminho in candidatas:
