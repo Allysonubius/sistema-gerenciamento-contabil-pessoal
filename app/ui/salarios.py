@@ -216,13 +216,13 @@ class Salarios(ttk.Frame):
     def editar(self) -> None:
         rec_id = self._selecionada()
         if rec_id:
-            from app.ui.financeiro import DialogoReajuste
+            from app.ui.contas_fixas import DialogoReajuste
             DialogoReajuste(self, rec_id, self._apos)
 
     def encerrar(self) -> None:
         rec_id = self._selecionada()
         if rec_id:
-            from app.ui.financeiro import DialogoEncerrarFixa
+            from app.ui.contas_fixas import DialogoEncerrarFixa
             DialogoEncerrarFixa(self, rec_id, self._apos)
 
     def alternar(self) -> None:

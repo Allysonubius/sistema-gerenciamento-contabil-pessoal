@@ -61,6 +61,12 @@ def fixar_hoje(sistema, monkeypatch):
     """
     def fixar(data_iso: str) -> None:
         monkeypatch.setattr(sistema, "hoje_iso", lambda: data_iso)
+        # As partes de services que moram em app.servicos importaram hoje_iso
+        # pelo nome: a data simulada tem de valer lá também.
+        import sys
+        for nome, modulo in list(sys.modules.items()):
+            if nome.startswith("app.servicos.") and hasattr(modulo, "hoje_iso"):
+                monkeypatch.setattr(modulo, "hoje_iso", lambda: data_iso)
     return fixar
 
 

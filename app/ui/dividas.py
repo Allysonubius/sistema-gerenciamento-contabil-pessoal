@@ -181,39 +181,39 @@ class Dividas(ttk.Frame):
         return next((d for d in services.listar_dividas() if d["conta_id"] == conta_id), None)
 
     def nova_divida(self) -> None:
-        from app.ui.financeiro import DialogoNovaDivida
+        from app.ui.dividas_janelas import DialogoNovaDivida
         DialogoNovaDivida(self, self._apos)
 
     def novo_emprestimo(self) -> None:
-        from app.ui.financeiro import DialogoEmprestimo
+        from app.ui.dividas_janelas import DialogoEmprestimo
         DialogoEmprestimo(self, self._apos)
 
     def pagar(self) -> None:
         divida = self._selecionada()
         if divida:
-            from app.ui.financeiro import DialogoPagarDivida
+            from app.ui.dividas_janelas import DialogoPagarDivida
             DialogoPagarDivida(self, divida, self._apos)
 
     def acertar(self) -> None:
         divida = self._selecionada()
         if divida:
-            from app.ui.financeiro import DialogoAcertarDivida
+            from app.ui.dividas_janelas import DialogoAcertarDivida
             DialogoAcertarDivida(self, divida, self._apos)
 
     def ver_extrato(self) -> None:
         divida = self._selecionada()
         if divida:
-            from app.ui.financeiro import JanelaExtratoDivida
+            from app.ui.dividas_janelas import JanelaExtratoDivida
             JanelaExtratoDivida(self, divida)
 
     def quitar(self) -> None:
         divida = self._selecionada()
         if divida:
-            from app.ui.financeiro import DialogoQuitarDivida
+            from app.ui.dividas_janelas import DialogoQuitarDivida
             DialogoQuitarDivida(self, divida, self._apos)
 
     def abrir_quitadas(self) -> None:
-        from app.ui.financeiro import JanelaDividasQuitadas
+        from app.ui.dividas_janelas import JanelaDividasQuitadas
         JanelaDividasQuitadas(self, self._apos)
 
     def ver_parcelas(self) -> None:
@@ -224,7 +224,7 @@ class Dividas(ttk.Frame):
             perguntas.avisar(self, "Parcelas", "Esta dívida não tem plano de parcelas.\n\nUse 'Registrar pagamento' a cada"
                 " valor pago, ou 'Acertar saldo devedor' para informar quanto ainda falta.")
             return
-        from app.ui.financeiro import JanelaParcelas
+        from app.ui.dividas_janelas import JanelaParcelas
         JanelaParcelas(self, divida["emprestimo_id"])
 
     def excluir(self) -> None:

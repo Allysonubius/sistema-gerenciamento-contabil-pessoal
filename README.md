@@ -945,7 +945,13 @@ sistemacontabil/
 └── app/
     ├── config.py            caminhos, versão e diretórios de dados
     ├── db.py                SQLite: esquema, migração, carga inicial, backup
-    ├── services.py          regras de negócio, tradução dos lançamentos e relatórios
+    ├── services.py          regras de negócio (o núcleo) e ponto de entrada de tudo
+    ├── servicos/            partes que só leem e calculam, re-exportadas por services
+    │   ├── relatorios.py    balancete, razão, DRE, balanço, visão mês a mês
+    │   ├── categorias.py    categorias sem uso e o que existe dentro de uma conta
+    │   ├── comprovantes.py  arquivos guardados junto dos registros
+    │   ├── orcamento.py     orçamento por categoria e metas de poupança
+    │   └── previsao.py      previsão de saldo, fluxo de caixa, poupança do mês, painel
     ├── instancia.py         garante uma única janela aberta
     ├── seguranca.py         senha de abertura, presa a este computador
     ├── instalacao.py        instalar, desinstalar e atalhos do Windows
@@ -962,7 +968,10 @@ sistemacontabil/
         ├── importar.py      janela de importação de extrato
         ├── dashboard.py
         ├── lancamentos.py
-        ├── financeiro.py
+        ├── financeiro.py    Contas a Pagar e Receber, pagamento, parcelas, remarcar
+        ├── contas_fixas.py  lista de contas fixas, reajuste e encerramento
+        ├── dividas.py       tela de Dívidas
+        ├── dividas_janelas.py  cadastrar, pagar, acertar, quitar e ver dívidas
         ├── plano_contas.py
         ├── relatorios.py
         └── configuracoes.py
