@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 880 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 887 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -927,10 +927,19 @@ No modo portátil, tudo vai para `dados\` ao lado do executável.
 
 ### Cópia fora do computador (Google Drive, OneDrive, pen drive)
 
-Em **Ajustes**, escolha uma pasta sincronizada: a cada cópia de segurança diária, o
-programa a duplica lá e mantém as 15 mais recentes. Quem envia para a internet é o próprio
-aplicativo da nuvem — o programa só grava na pasta. Vai a cópia de segurança, nunca o
-banco aberto: o arquivo na nuvem nunca fica pela metade.
+Em **Ajustes**, escolha uma pasta sincronizada. Duas coisas acontecem nela:
+
+- **`contabil_atual.db`, sobrescrito a cada alteração.** Mudou algo nos dados, alguns
+  segundos depois (15 sem nova mudança — dez registros seguidos viram um envio só) a
+  cópia na nuvem é refeita. Ao fechar o programa, o que estiver pendente vai antes.
+- **As cópias diárias**, as 15 mais recentes, como histórico para voltar a um dia
+  anterior.
+
+Quem envia para a internet é o próprio aplicativo da nuvem — o programa só grava na pasta.
+Vai sempre uma foto consistente (API de backup do SQLite), nunca o banco aberto; ela é
+gravada com outro nome e só no fim troca de lugar com a anterior, então o arquivo na
+nuvem nunca fica pela metade. Pasta fora do ar (Drive fechado, pen drive tirado) não
+atrapalha o uso: a cópia sai na próxima alteração.
 
 O **Google Drive para computador** monta o Drive como uma letra de unidade — `G:\Meu Drive`,
 `K:\Meu Drive`… —, e o programa reconhece essas pastas (também "My Drive") e as sugere

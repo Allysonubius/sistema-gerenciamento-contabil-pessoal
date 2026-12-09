@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_NAME = "Sistema Contábil Pessoal"
 APP_SLUG = "SistemaContabil"
-APP_VERSION = "1.20.1"
+APP_VERSION = "1.21.0"
 
 
 def _base_dir() -> Path:

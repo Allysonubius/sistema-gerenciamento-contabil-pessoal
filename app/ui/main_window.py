@@ -5,7 +5,7 @@ import tkinter as tk
 from datetime import date
 from tkinter import ttk
 
-from app import db, instancia
+from app import db, instancia, nuvem
 from app.ui import perguntas
 from app.config import APP_NAME, APP_VERSION, modo_demonstracao
 from app.tray import BandejaSistema
@@ -49,6 +49,9 @@ INTERVALO_VIRADA_DIA_MS = 5 * 60 * 1000
 # O programa costuma ficar aberto na bandeja por dias: sem esta verificação
 # periódica, a cópia do dia só sairia quando o usuário encerrasse de fato.
 INTERVALO_BACKUP_MS = 30 * 60 * 1000
+
+# A cópia na nuvem acompanha cada alteração: de quanto em quanto tempo olhar.
+INTERVALO_NUVEM_MS = 5 * 1000
 
 
 class Aplicacao(tk.Tk):
@@ -106,6 +109,8 @@ class Aplicacao(tk.Tk):
         self.conferir_fechamento()
         self._vigiar_segunda_abertura()
         self._vigiar_backup()
+        self._vigia_nuvem = nuvem.Vigia()
+        self.after(INTERVALO_NUVEM_MS, self._vigiar_nuvem)
         self._dia_em_tela = date.today()
         self.after(INTERVALO_VIRADA_DIA_MS, self._vigiar_virada_do_dia)
         # Aberto junto com o Windows: nasce perto do relógio, sem roubar a tela.
@@ -186,6 +191,29 @@ class Aplicacao(tk.Tk):
                 import logging
                 logging.exception("Falha no backup automático")
         self.after(INTERVALO_BACKUP_MS, self._vigiar_backup)
+
+    def _vigiar_nuvem(self) -> None:
+        """Sobrescreve a cópia na nuvem quando os dados mudam (depois da pausa)."""
+        if self._encerrando:
+            return
+        try:
+            if self._vigia_nuvem.passo() is not None:
+                self.notificar("Cópia na nuvem atualizada.")
+        except Exception:  # pragma: no cover - nunca atrapalhar o uso
+            import logging
+            logging.exception("Falha ao atualizar a cópia na nuvem")
+        self.after(INTERVALO_NUVEM_MS, self._vigiar_nuvem)
+
+    def _enviar_pendente_para_a_nuvem(self) -> None:
+        """Ao sair: o que mudou desde o último envio vai antes de fechar o banco."""
+        vigia = getattr(self, "_vigia_nuvem", None)
+        if vigia is None:
+            return
+        try:
+            vigia.descarregar()
+        except Exception:  # pragma: no cover
+            import logging
+            logging.exception("Falha ao enviar a cópia na nuvem ao sair")
 
     def _avisar_vencimentos(self) -> None:
         """Avisa na bandeja o que vence nos próximos dias ou já está atrasado."""
@@ -554,6 +582,7 @@ class Aplicacao(tk.Tk):
         except Exception:  # pragma: no cover
             pass
         self.bandeja.parar()
+        self._enviar_pendente_para_a_nuvem()
         db.fechar()
         instancia.liberar()
         self.destroy()
@@ -624,6 +653,7 @@ class Aplicacao(tk.Tk):
             self.bandeja.parar()
         except Exception:
             logging.exception("Falha ao encerrar o ícone da bandeja")
+        self._enviar_pendente_para_a_nuvem()
         db.fechar()
         instancia.liberar()
         try:
@@ -736,6 +766,7 @@ class Aplicacao(tk.Tk):
         except Exception:
             pass
         self.bandeja.parar()
+        self._enviar_pendente_para_a_nuvem()
         db.fechar()
         instancia.liberar()
         self.destroy()

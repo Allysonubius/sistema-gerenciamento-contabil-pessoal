@@ -261,6 +261,7 @@ def test_a_trava_sai_antes_de_a_copia_instalada_subir(sistema, monkeypatch):
         _encerrando = False
         bandeja = type("B", (), {"parar": lambda self: None})()
         _trocar_para_a_copia_instalada = main_window.Aplicacao._trocar_para_a_copia_instalada
+        _enviar_pendente_para_a_nuvem = lambda self: None
 
         def destroy(self):
             ordem.append("fechou a janela")
@@ -292,6 +293,7 @@ def test_a_troca_fecha_a_janela_mesmo_se_a_copia_nao_subir(sistema, monkeypatch)
         _encerrando = False
         bandeja = type("B", (), {"parar": lambda self: None})()
         _trocar_para_a_copia_instalada = main_window.Aplicacao._trocar_para_a_copia_instalada
+        _enviar_pendente_para_a_nuvem = lambda self: None
 
         def destroy(self):
             fechou.append(True)
@@ -321,6 +323,7 @@ def test_a_copia_nova_sobe_com_o_ambiente_zerado(sistema, monkeypatch):
         _encerrando = False
         bandeja = type("B", (), {"parar": lambda self: None})()
         _trocar_para_a_copia_instalada = main_window.Aplicacao._trocar_para_a_copia_instalada
+        _enviar_pendente_para_a_nuvem = lambda self: None
 
         def destroy(self):
             pass

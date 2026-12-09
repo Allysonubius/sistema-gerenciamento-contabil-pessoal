@@ -596,10 +596,17 @@ class Configuracoes(ttk.Frame):
         else:
             detalhe = "Ainda não foi copiado nada para lá."
         existe = pasta.is_dir()
-        copias = len(list(pasta.glob("contabil_*.db"))) if existe else 0
+        copias = (len([p for p in pasta.glob("contabil_*.db")
+                       if p.name != "contabil_atual.db"]) if existe else 0)
+        atual = db.get_config("ultimo_envio_nuvem_atual", "")
+        linha_atual = (
+            "contabil_atual.db (sobrescrito a cada alteração) atualizado em "
+            + datetime.fromisoformat(atual).strftime("%d/%m/%Y às %H:%M:%S") + "."
+            if atual else
+            "contabil_atual.db será sobrescrito a cada alteração, alguns segundos depois.")
         self.lbl_nuvem.configure(
-            text=(f"Copiando para: {pasta}\n{detalhe}"
-                  + (f" {copias} cópia(s) lá." if existe else
+            text=(f"Copiando para: {pasta}\n{linha_atual}\n{detalhe}"
+                  + (f" {copias} cópia(s) diária(s) lá." if existe else
                      "  A pasta não está acessível agora.")),
             foreground=CORES["sucesso"] if existe else CORES["perigo"])
 

@@ -998,8 +998,11 @@ def copiar_para_nuvem(origem: Path) -> Path | None:
         pasta.mkdir(parents=True, exist_ok=True)
         destino = pasta / origem.name
         shutil.copy2(origem, destino)
-        copias = sorted(pasta.glob("contabil_*.db"), key=lambda p: p.stat().st_mtime,
-                        reverse=True)
+        # O contabil_atual.db (sobrescrito a cada alteração) não entra na conta
+        # das 15 cópias diárias: ele é a cópia de agora, não um dia do histórico.
+        copias = sorted((p for p in pasta.glob("contabil_*.db")
+                         if p.name != "contabil_atual.db"),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
         for antiga in copias[15:]:
             try:
                 antiga.unlink()
