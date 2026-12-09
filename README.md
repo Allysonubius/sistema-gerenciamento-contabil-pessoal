@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 846 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 865 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -93,6 +93,7 @@ Este repositório contém **apenas o código**. Ficam de fora, pelo `.gitignore`
 
 | Tela | O que faz |
 |------|-----------|
+| **Investimentos** | Selic, CDI, IPCA e as taxas do Tesouro Direto do dia (consultadas sozinhas), o comparativo no seu prazo, o que fica livre no mês e o longo prazo. |
 | **Início** | Os cartões do resumo (dinheiro, dívidas, patrimônio, o mês, orçamento e poupança), o gráfico de 12 meses e os maiores gastos. Atualiza sozinho: qualquer registro, em qualquer tela, aparece em até 2 segundos, sem botão. |
 | **Entradas e Saídas** | Lista de tudo que entrou e saiu, com filtros de período, tipo, texto e conta. |
 | **Minhas Contas** | Cada banco, carteira, cartão pré-pago, vale ou cartão de crédito com saldo próprio, movimento do período, extrato individual, transferência e acerto de saldo. |
@@ -735,6 +736,42 @@ referência estão sendo calculados sobre um número que não entra mais. Em **S
 Rendas**, uma tarja mostra os três valores e oferece **Usar** o valor do meio (a
 mediana) dali em diante; os meses já recebidos não mudam. *Não, o previsto está certo*
 cala a sugestão até os valores mudarem.
+
+## Investimentos: taxas do dia e as contas com os seus números
+
+A tela **Investimentos** (menu lateral) busca sozinha, uma vez por dia e numa linha
+separada para não travar nada, as taxas oficiais:
+
+- **Banco Central** (API SGS, JSON): Selic meta, CDI (o diário, anualizado em 252 dias
+  úteis) e IPCA acumulado em 12 meses.
+- **Tesouro Direto** (Tesouro Transparente): a API do portal diz quando houve publicação
+  nova; só então o arquivo de taxas é lido — e só o começo dele, o pregão mais recente.
+  O Tesouro não oferece as taxas em JSON (a consulta estruturada do portal está desligada
+  e o JSON antigo do site foi desativado); a leitura é automática, sem baixar nada à mão.
+
+Nada seu sai daqui: só a pergunta "qual é a taxa de hoje". Sem internet, vale a última
+consulta, e a tela diz de quando ela é.
+
+As abas:
+
+- **Mercado hoje** — Selic, CDI, IPCA e os títulos à venda, com a taxa de compra e uma
+  estimativa ao ano (Selic e IPCA de hoje mantidos).
+- **Comparar no seu prazo** — para o aporte, o prazo e o valor inicial que você digitar,
+  quanto cada opção deixa líquido: os títulos do Tesouro (por tipo, o que vence mais
+  perto do fim do prazo), CDB e LCI/LCA no % do CDI que você informar, e a poupança. O IR
+  regressivo é calculado **aporte a aporte**, pelo tempo de cada um; a custódia do Tesouro
+  (0,20% a.a.) sai do saldo todo mês; "em dinheiro de hoje" desconta o IPCA. Cada linha
+  traz o que pedir atenção: vence antes do prazo, venda antecipada pode dar perda ou
+  ganho, isenção, carência, FGC.
+- **Este mês** — quanto da previsão do fim do mês fica livre depois da margem de
+  segurança que você escolher, com a conferência: contas atrasadas, margem, reserva de
+  emergência (quantos meses de gasto, você decide).
+- **Longo prazo** — quanto você aplicou de fato por mês nos últimos 12 meses (aportes
+  menos resgates, sem contar rendimento), onde esse ritmo chega, e o aporte necessário
+  para uma meta.
+
+É informação e simulação, **não recomendação de investimento**: a ferramenta mostra as
+taxas e faz as contas; onde aplicar é decisão de quem aplica.
 
 ## Caixas da ferramenta, não do Windows
 

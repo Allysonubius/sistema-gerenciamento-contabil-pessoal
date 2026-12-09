@@ -17,6 +17,7 @@ from app.ui.configuracoes import Configuracoes
 from app.ui.dashboard import Dashboard
 from app.ui.dividas import Dividas
 from app.ui.financeiro import Financeiro
+from app.ui.investir import Investir
 from app.ui.lancamentos import Lancamentos
 from app.ui.orcamento import Orcamento
 from app.ui.plano_contas import PlanoContas
@@ -32,6 +33,7 @@ CARTOES = "Meus Cartões"
 CONTAS = "Contas a Pagar"
 SALARIOS = "Salários e Rendas"
 DIVIDAS = "Dívidas"
+INVESTIR = "Investimentos"
 ORCAMENTO = "Orçamento"
 CATEGORIAS = "Categorias"
 RELATORIOS = "Relatórios"
@@ -272,6 +274,7 @@ class Aplicacao(tk.Tk):
             ("▤", CONTAS, Financeiro),
             ("₪", SALARIOS, Salarios),
             ("▼", DIVIDAS, Dividas),
+            ("▲", INVESTIR, Investir),
             ("◑", ORCAMENTO, Orcamento),
             ("☰", CATEGORIAS, PlanoContas),
             ("▦", RELATORIOS, Relatorios),

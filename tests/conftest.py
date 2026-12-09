@@ -7,11 +7,19 @@ tocam nos dados reais.
 from __future__ import annotations
 
 import importlib
+import os
 import sys
+import tempfile
 import tkinter as tk
 from pathlib import Path
 
 import pytest
+
+# Rede de segurança: antes de qualquer arquivo de teste ser carregado, a pasta
+# de dados já aponta para um lugar descartável. Um teste que importe um módulo
+# de `app` no topo do arquivo (antes do fixture `sistema`) chegaria ao banco
+# real — e chegou: gravou um cache de teste nele. Com isto, não chega mais.
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="sistemacontabil-testes-")
 
 RAIZ = Path(__file__).resolve().parent.parent
 if str(RAIZ) not in sys.path:
