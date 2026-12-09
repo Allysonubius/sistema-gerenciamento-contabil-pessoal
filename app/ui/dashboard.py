@@ -1,12 +1,16 @@
 """Tela inicial: os números mais importantes, em linguagem do dia a dia."""
 from __future__ import annotations
 
-from datetime import date
+import logging
+import time
 from tkinter import ttk
 
-from app import services
+from app import db, services
 from app.ui.theme import CORES
 from app.ui.widgets import Cabecalho, Cartao, GraficoBarras, Paginacao, Tabela
+
+INTERVALO_VIGIA_MS = 2000
+RECARGA_PERIODICA_S = 300
 
 
 class Dashboard(ttk.Frame):
@@ -16,11 +20,10 @@ class Dashboard(ttk.Frame):
 
         self.cabecalho = Cabecalho(
             self, "Início",
-            "Um resumo rápido da sua situação financeira. Os valores abaixo são atualizados"
-            " sozinhos a cada registro.")
+            "Um resumo rápido da sua situação financeira. Os valores se atualizam sozinhos"
+            " a cada registro, em qualquer tela.")
         self.cabecalho.pack(fill="x")
         self.cabecalho.botao("Registrar entrada ou saída", self._novo_lancamento, "Primario.TButton")
-        self.cabecalho.botao("Atualizar", self.recarregar)
         ttk.Separator(self).pack(fill="x")
 
         corpo = ttk.Frame(self, padding=(24, 20))
@@ -53,68 +56,9 @@ class Dashboard(ttk.Frame):
             cartao.grid(row=indice // 4, column=indice % 4, sticky="ew", padx=6, pady=6)
             self.cartoes[chave] = cartao
 
-        # --- saldo de cada conta e dívidas -------------------------------
-        detalhe = ttk.Frame(corpo)
-        detalhe.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
-        detalhe.columnconfigure(0, weight=3)
-        detalhe.columnconfigure(1, weight=2)
-        detalhe.rowconfigure(0, weight=1)
-
-        quadro_contas = ttk.Frame(detalhe, style="Superficie.TFrame", padding=16)
-        quadro_contas.configure(relief="solid", borderwidth=1)
-        quadro_contas.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        linha_contas = ttk.Frame(quadro_contas, style="Superficie.TFrame")
-        linha_contas.pack(fill="x")
-        textos_contas = ttk.Frame(linha_contas, style="Superficie.TFrame")
-        textos_contas.pack(side="left")
-        ttk.Label(textos_contas, text="Quanto tem em cada conta",
-                  style="SecaoSuperficie.TLabel").pack(anchor="w")
-        ttk.Label(textos_contas, text="O previsto desconta de cada conta só o que sai dela."
-                                      " Investimento aparece separado.",
-                  style="DicaSuperficie.TLabel", wraplength=330,
-                  justify="left").pack(anchor="w", pady=(2, 8))
-        ttk.Button(linha_contas, text="Ver contas",
-                   command=self._abrir_carteiras).pack(side="right")
-        self.tab_contas = Tabela(quadro_contas, [
-            ("nome", "Conta", 130, "w"),
-            ("situacao", "Serve para", 120, "w"),
-            ("saldo", "Saldo hoje", 95, "e"),
-            ("sai", "Ainda sai", 95, "e"),
-            ("previsto", "Sobra no fim do mês", 130, "e"),
-        ], largura_livre=True, altura=5)
-        self.tab_contas.definir_texto_vazio("Nenhuma conta cadastrada ainda.")
-        self.tab_contas.pack(fill="both", expand=True)
-        self.pag_contas = Paginacao(quadro_contas, self._desenhar_contas,
-                                    nome_itens="contas")
-        self.pag_contas.pack(fill="x", pady=(8, 0))
-
-        quadro_dividas = ttk.Frame(detalhe, style="Superficie.TFrame", padding=16)
-        quadro_dividas.configure(relief="solid", borderwidth=1)
-        quadro_dividas.grid(row=0, column=1, sticky="nsew")
-        linha_div = ttk.Frame(quadro_dividas, style="Superficie.TFrame")
-        linha_div.pack(fill="x")
-        textos_div = ttk.Frame(linha_div, style="Superficie.TFrame")
-        textos_div.pack(side="left")
-        ttk.Label(textos_div, text="O que você ainda deve",
-                  style="SecaoSuperficie.TLabel").pack(anchor="w")
-        ttk.Label(textos_div, text="Cartões, empréstimos e financiamentos em aberto.",
-                  style="DicaSuperficie.TLabel", wraplength=250,
-                  justify="left").pack(anchor="w", pady=(2, 8))
-        ttk.Button(linha_div, text="Ver dívidas", command=self._abrir_dividas).pack(side="right")
-        self.tab_dividas = Tabela(quadro_dividas, [
-            ("nome", "Dívida", 140, "w"),
-            ("parcelas", "Parcelas", 75, "center"),
-            ("saldo", "Falta pagar", 100, "e"),
-        ], largura_livre=True, altura=5)
-        self.tab_dividas.definir_texto_vazio("Você não tem dívidas registradas. Ótimo!")
-        self.tab_dividas.pack(fill="both", expand=True)
-        self.pag_dividas = Paginacao(quadro_dividas, self._desenhar_dividas,
-                                     nome_itens="dívidas")
-        self.pag_dividas.pack(fill="x", pady=(8, 0))
-
         # --- gráfico e categorias ---------------------------------------
         meio = ttk.Frame(corpo)
-        meio.grid(row=2, column=0, sticky="nsew", pady=(14, 0))
+        meio.grid(row=1, column=0, sticky="nsew", pady=(14, 0))
         meio.columnconfigure(0, weight=3)
         meio.columnconfigure(1, weight=2)
         meio.rowconfigure(0, weight=1)
@@ -147,49 +91,32 @@ class Dashboard(ttk.Frame):
                                         nome_itens="categorias")
         self.pag_categorias.pack(fill="x", pady=(8, 0))
 
-        # --- vencimentos -------------------------------------------------
-        quadro_venc = ttk.Frame(corpo, style="Superficie.TFrame", padding=16)
-        quadro_venc.configure(relief="solid", borderwidth=1)
-        quadro_venc.grid(row=3, column=0, sticky="nsew", pady=(14, 0))
-        linha = ttk.Frame(quadro_venc, style="Superficie.TFrame")
-        linha.pack(fill="x")
-        textos = ttk.Frame(linha, style="Superficie.TFrame")
-        textos.pack(side="left")
-        ttk.Label(textos, text="Contas que vencem nos próximos 30 dias",
-                  style="SecaoSuperficie.TLabel").pack(anchor="w")
-        ttk.Label(textos, text="Em vermelho, o que já passou da data.",
-                  style="DicaSuperficie.TLabel").pack(anchor="w", pady=(2, 8))
-        ttk.Button(linha, text="Ver todas", command=self._abrir_contas).pack(side="right")
+        # Atualização sozinha: a cada 2 segundos, enquanto o Início está à vista,
+        # confere se o banco mudou (o contador de alterações da conexão é uma
+        # leitura sem custo) e, se mudou, recarrega. A cada 5 minutos recarrega
+        # de qualquer jeito, para o que depende do relógio — dias de atraso,
+        # o mês que virou — também andar.
+        self._marca_banco: int | None = None
+        self._ultima_carga = 0.0
+        self.after(INTERVALO_VIGIA_MS, self._vigiar)
 
-        self.tab_vencimentos = Tabela(quadro_venc, [
-            ("venc", "Vence em", 95, "center"),
-            ("tipo", "O que é", 110, "center"),
-            ("descricao", "Descrição", 240, "w"),
-            ("conta", "Sai / entra na conta", 160, "w"),
-            ("valor", "Valor", 105, "e"),
-            ("situacao", "Situação", 120, "center"),
-        ], largura_livre=True, altura=5)
-        self.tab_vencimentos.definir_texto_vazio("Nenhuma conta a vencer nos próximos 30 dias.")
-        self.tab_vencimentos.pack(fill="both", expand=True)
-        self.pag_vencimentos = Paginacao(quadro_venc, self._desenhar_vencimentos,
-                                         nome_itens="contas")
-        self.pag_vencimentos.pack(fill="x", pady=(8, 0))
 
     # ------------------------------------------------------------------ #
     def _novo_lancamento(self) -> None:
         self.app._atalho_novo_lancamento()
 
-    def _abrir_contas(self) -> None:
-        from app.ui.main_window import CONTAS
-        self.app.ir_para(CONTAS)
-
-    def _abrir_carteiras(self) -> None:
-        from app.ui.main_window import CARTEIRAS
-        self.app.ir_para(CARTEIRAS)
-
-    def _abrir_dividas(self) -> None:
-        from app.ui.main_window import DIVIDAS
-        self.app.ir_para(DIVIDAS)
+    def _vigiar(self) -> None:
+        try:
+            if self.winfo_exists() and self.winfo_ismapped():
+                marca = db.get_connection().total_changes
+                velha = time.monotonic() - self._ultima_carga > RECARGA_PERIODICA_S
+                if marca != self._marca_banco or velha:
+                    self.recarregar()
+        except Exception:  # pragma: no cover - a vigia nunca derruba a janela
+            logging.exception("Falha ao atualizar o Início")
+        finally:
+            if self.winfo_exists():
+                self.after(INTERVALO_VIGIA_MS, self._vigiar)
 
     def recarregar(self) -> None:
         resumo = services.resumo_dashboard()
@@ -326,10 +253,6 @@ class Dashboard(ttk.Frame):
             self.cartoes["poupanca"].atualizar(
                 services.moeda(poupanca["guardado"]), tom, nota, tom)
 
-        # As tabelas abaixo são paginadas: cada Paginacao guarda a lista inteira
-        # e chama o método de desenho só com os itens da página escolhida.
-        self.pag_contas.definir(contas)
-        self.pag_dividas.definir(resumo["dividas"])
 
         self.grafico.definir_dados(services.fluxo_mensal(12))
 
@@ -338,43 +261,12 @@ class Dashboard(ttk.Frame):
         self._total_categorias = sum(c["total"] for c in categorias) or 1.0
         self.pag_categorias.definir(categorias)
 
-        self.pag_vencimentos.definir(services.proximos_vencimentos(limite=60))
+        # O próprio recarregar pode gravar (contas fixas geradas, faturas):
+        # a marca é tirada depois, para não recarregar de novo à toa.
+        self._marca_banco = db.get_connection().total_changes
+        self._ultima_carga = time.monotonic()
 
     # ------------------------------------------------------------------ #
-    def _desenhar_contas(self, contas: list) -> None:
-        rotulos = {"disponivel": "Dia a dia",
-                   "investimento": "Aplicado",
-                   "outro": "Saldo preso",
-                   "divida": "Dívida"}
-        self.tab_contas.limpar()
-        for conta in contas:
-            saldo = conta["saldo"]
-            if conta["grupo"] == "divida":
-                texto = f"deve {services.moeda(saldo)}"
-                tags = ("negativo",)
-            else:
-                texto = services.moeda(saldo)
-                tags = ("negativo",) if saldo < -0.005 else ()
-            previsto = conta.get("previsto")
-            if previsto is not None and previsto < -0.005:
-                tags = ("negativo",)
-            self.tab_contas.inserir(
-                (conta["nome"], rotulos[conta["grupo"]], texto,
-                 services.moeda(conta["a_pagar"]) if conta.get("a_pagar") else "—",
-                 services.moeda(previsto) if previsto is not None else "—"),
-                iid=conta["id"], tags=tags)
-        self.tab_contas.finalizar()
-
-    def _desenhar_dividas(self, dividas: list) -> None:
-        self.tab_dividas.limpar()
-        for divida in dividas:
-            parcelas = (f"{divida['pagas']}/{divida['parcelas']}" if divida["parcelas"]
-                        else "—")
-            self.tab_dividas.inserir(
-                (divida["nome"], parcelas, services.moeda(divida["saldo"])),
-                iid=divida["conta_id"], tags=("negativo",))
-        self.tab_dividas.finalizar()
-
     def _desenhar_categorias(self, categorias: list) -> None:
         total = getattr(self, "_total_categorias", 1.0)
         self.tab_categorias.limpar()
@@ -383,23 +275,3 @@ class Dashboard(ttk.Frame):
                 (item["nome"], services.moeda(item["total"]),
                  f"{item['total'] / total * 100:.0f}%"))
         self.tab_categorias.finalizar()
-
-    def _desenhar_vencimentos(self, titulos: list) -> None:
-        self.tab_vencimentos.limpar()
-        hoje = date.today().isoformat()
-        for titulo in titulos:
-            vencido = titulo["vencimento"] < hoje
-            dias = (date.fromisoformat(titulo["vencimento"]) - date.today()).days
-            if vencido:
-                situacao = f"Atrasada há {abs(dias)} dia(s)"
-            elif dias == 0:
-                situacao = "Vence hoje"
-            else:
-                situacao = f"Faltam {dias} dia(s)"
-            self.tab_vencimentos.inserir(
-                (services.para_br(titulo["vencimento"]),
-                 "Você paga" if titulo["tipo"] == "PAGAR" else "Você recebe",
-                 titulo["descricao"], titulo["conta_pagamento_nome"] or "— não definida —",
-                 services.moeda(titulo["valor"]), situacao),
-                iid=titulo["id"], tags=("vencido",) if vencido else ())
-        self.tab_vencimentos.finalizar()

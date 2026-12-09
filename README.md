@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 842 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 846 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -93,7 +93,7 @@ Este repositório contém **apenas o código**. Ficam de fora, pelo `.gitignore`
 
 | Tela | O que faz |
 |------|-----------|
-| **Início** | Dinheiro disponível, o que sobrou no mês, entradas, saídas, contas a vencer, gráfico de 12 meses e maiores gastos. |
+| **Início** | Os cartões do resumo (dinheiro, dívidas, patrimônio, o mês, orçamento e poupança), o gráfico de 12 meses e os maiores gastos. Atualiza sozinho: qualquer registro, em qualquer tela, aparece em até 2 segundos, sem botão. |
 | **Entradas e Saídas** | Lista de tudo que entrou e saiu, com filtros de período, tipo, texto e conta. |
 | **Minhas Contas** | Cada banco, carteira, cartão pré-pago, vale ou cartão de crédito com saldo próprio, movimento do período, extrato individual, transferência e acerto de saldo. |
 | **Contas a Pagar** | Boletos e promessas de pagamento; ao marcar como pago, o movimento é registrado sozinho. Também abriga contas fixas e empréstimos. |
