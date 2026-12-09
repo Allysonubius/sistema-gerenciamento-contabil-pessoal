@@ -38,6 +38,9 @@ class _Perguntas:
         self.escolhas: list[tuple] = []
         self._resposta = escolha
 
+    def confirmar(self, *_a, **_k):
+        return True
+
     def avisar(self, _master, titulo, texto, destaque=""):
         self.avisos.append((titulo, texto, destaque))
 
@@ -116,7 +119,6 @@ def test_receber_menos_fecha_o_titulo_com_o_que_entrou(sistema, contas, salario,
     rec, titulos = salario
     dialogo, _falsas = tela(titulos[0]["id"])
     modulo = importlib.import_module("app.ui.financeiro")
-    monkeypatch.setattr(modulo.messagebox, "askyesno", lambda *a, **k: True)
     dialogo.sel_caixa.set_conta_id(contas["banco"])
     dialogo.cp_valor.set_valor(1840.55)
     dialogo.var_resto.set("aberto")        # mesmo que tenha ficado marcado

@@ -104,7 +104,7 @@ def test_depois_adia_o_aviso(avisos, sistema, mes_aberto, raiz_tk):
 
 
 def test_nunca_mais_desliga(avisos, sistema, mes_aberto, raiz_tk, monkeypatch):
-    monkeypatch.setattr(avisos.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(avisos.perguntas, "confirmar", lambda *a, **k: True)
     janela = avisos.DialogoFechamento(raiz_tk, lambda _r: None)
     janela.grab_release()
 
@@ -115,7 +115,7 @@ def test_nunca_mais_desliga(avisos, sistema, mes_aberto, raiz_tk, monkeypatch):
 
 def test_nunca_mais_desistindo_nao_desliga(avisos, sistema, mes_aberto, raiz_tk,
                                            monkeypatch):
-    monkeypatch.setattr(avisos.messagebox, "askyesno", lambda *a, **k: False)
+    monkeypatch.setattr(avisos.perguntas, "confirmar", lambda *a, **k: False)
     janela = avisos.DialogoFechamento(raiz_tk, lambda _r: None)
     janela.grab_release()
     try:

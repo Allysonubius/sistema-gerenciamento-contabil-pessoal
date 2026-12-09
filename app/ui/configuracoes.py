@@ -5,9 +5,10 @@ import csv
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from app import atualizacao, db, inicializacao, instalacao, seguranca, services
+from app.ui import perguntas
 from app.config import APP_VERSION, BACKUP_DIR, DB_PATH, EXPORT_DIR, ensure_dirs
 from app.ui.theme import CORES
 from app.ui.widgets import Cabecalho, Tabela, centralizar
@@ -365,10 +366,8 @@ class Configuracoes(ttk.Frame):
     def tirar_senha(self) -> None:
         from tkinter import simpledialog
 
-        if not messagebox.askyesno(
-                "Tirar a senha",
-                "Sem senha, qualquer pessoa que abra o programa neste computador vê os"
-                " seus números.\n\nTirar mesmo assim?", parent=self):
+        if not perguntas.confirmar(self, "Tirar a senha", "Sem senha, qualquer pessoa que abra o programa neste computador vê os"
+                " seus números.\n\nTirar mesmo assim?"):
             return
         atual = simpledialog.askstring("Confirmar", "Digite a senha de hoje:",
                                        show="•", parent=self)
@@ -377,7 +376,7 @@ class Configuracoes(ttk.Frame):
         try:
             seguranca.remover_senha(atual)
         except ValueError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.recarregar()
         self.app.notificar("Senha removida.")
@@ -399,22 +398,17 @@ class Configuracoes(ttk.Frame):
         estado = atualizacao.verificar(forcar=True)
         self._mostrar_versao(estado)
         if estado.get("falhou"):
-            messagebox.showwarning(
-                "Não deu para conferir",
-                (estado.get("motivo")
+            perguntas.avisar(self, "Não deu para conferir", (estado.get("motivo")
                  or "Não consegui falar com o GitHub agora.")
                 + "\n\nO detalhe também fica registrado no arquivo de log, em Ajustes"
-                  " → Abrir a pasta dos dados.", parent=self)
+                  " → Abrir a pasta dos dados.")
         elif estado["ha_novidade"]:
             self.app._anunciar_versao_nova()
-            messagebox.showinfo(
-                "Versão nova",
-                f"Saiu a versão {estado['disponivel']}. Você está na {estado['atual']}.\n\n"
-                "Clique em 'Ver o que mudou e atualizar'.", parent=self)
+            perguntas.avisar(self, "Versão nova", f"Saiu a versão {estado['disponivel']}. Você está na {estado['atual']}.\n\n"
+                "Clique em 'Ver o que mudou e atualizar'.")
         else:
-            messagebox.showinfo(
-                "Tudo em dia", f"Você já está na versão mais recente"
-                               f" ({estado['atual']}).", parent=self)
+            perguntas.avisar(self, "Tudo em dia", f"Você já está na versão mais recente"
+                               f" ({estado['atual']}).")
 
     def abrir_versao_nova(self) -> None:
         self.app.abrir_versao_nova()
@@ -483,17 +477,15 @@ class Configuracoes(ttk.Frame):
         quantos = db.query_one(
             "SELECT COUNT(*) AS n FROM lancamento WHERE substr(data,1,7) <= ?",
             (competencia,))["n"]
-        if not messagebox.askyesno(
-                "Fechar competência",
-                f"Fechar tudo até {services.mes_nome(competencia)}?\n\n"
+        if not perguntas.confirmar(self, "Fechar competência", f"Fechar tudo até {services.mes_nome(competencia)}?\n\n"
                 f"{quantos} registro(s) passam a não aceitar alteração nem exclusão."
                 " As contas a pagar dos meses seguintes continuam normais.\n\n"
-                "Dá para reabrir depois, aqui mesmo.", parent=self):
+                "Dá para reabrir depois, aqui mesmo."):
             return
         try:
             services.fechar_competencia(competencia)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.recarregar()
         self.app.notificar(f"Competência fechada até {services.mes_nome(competencia)}.")
@@ -507,16 +499,14 @@ class Configuracoes(ttk.Frame):
         destino = "" if (not primeiro or anterior < primeiro) else anterior
         texto = (f"deixar fechado até {services.mes_nome(destino)}" if destino
                  else "destravar todo o histórico")
-        if not messagebox.askyesno(
-                "Reabrir competência",
-                f"Reabrir {services.mes_nome(fechado)} e {texto}?\n\n"
+        if not perguntas.confirmar(self, "Reabrir competência", f"Reabrir {services.mes_nome(fechado)} e {texto}?\n\n"
                 "Os registros daquele mês voltam a aceitar correção — e um relatório já"
-                " entregue daquele período pode deixar de bater.", parent=self):
+                " entregue daquele período pode deixar de bater."):
             return
         try:
             services.reabrir_competencia(destino)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.recarregar()
         self.app.notificar(f"{services.mes_nome(fechado).capitalize()} reaberto.")
@@ -545,18 +535,16 @@ class Configuracoes(ttk.Frame):
         nomes = "\n".join(f"  · {c['codigo']}  {c['nome']}" for c in self._sem_uso[:15])
         resto = (f"\n  ... e mais {len(self._sem_uso) - 15}"
                  if len(self._sem_uso) > 15 else "")
-        if not messagebox.askyesno(
-                "Arquivar categorias",
-                f"Arquivar {len(self._sem_uso)} categoria(s) sem nenhum uso?\n\n"
+        if not perguntas.confirmar(self, "Arquivar categorias", f"Arquivar {len(self._sem_uso)} categoria(s) sem nenhum uso?\n\n"
                 f"{nomes}{resto}\n\n"
                 "Elas saem dos seletores mas não são apagadas: para usar qualquer uma de"
-                " novo, basta reativá-la na tela Categorias.", parent=self):
+                " novo, basta reativá-la na tela Categorias."):
             return
         total = services.arquivar_contas_sem_uso()
         self.recarregar()
         self.app.atualizar_dependentes()
         self.app.notificar(f"{total} categoria(s) arquivada(s).")
-        messagebox.showinfo("Pronto", f"{total} categoria(s) arquivada(s).", parent=self)
+        perguntas.avisar(self, "Pronto", f"{total} categoria(s) arquivada(s).")
 
     # ------------------------------------------------------------------ #
     def recarregar(self) -> None:
@@ -625,10 +613,8 @@ class Configuracoes(ttk.Frame):
             return
         destino = Path(escolhida)
         if DB_PATH.parent == destino:
-            messagebox.showwarning(
-                "Escolha outra pasta",
-                "Essa é a própria pasta dos dados. A ideia é guardar a cópia em outro"
-                " lugar — de preferência sincronizado com a nuvem.", parent=self)
+            perguntas.avisar(self, "Escolha outra pasta", "Essa é a própria pasta dos dados. A ideia é guardar a cópia em outro"
+                " lugar — de preferência sincronizado com a nuvem.")
             return
         db.definir_pasta_backup_nuvem(destino)
         self.var_nuvem.set(str(destino))
@@ -637,8 +623,7 @@ class Configuracoes(ttk.Frame):
     def copiar_para_nuvem(self) -> None:
         texto = self.var_nuvem.get().strip()
         if not texto:
-            messagebox.showinfo("Cópia externa", "Escolha antes a pasta de destino.",
-                                parent=self)
+            perguntas.avisar(self, "Cópia externa", "Escolha antes a pasta de destino.")
             return
         db.definir_pasta_backup_nuvem(texto)
         origem = db.backup_automatico()
@@ -649,13 +634,11 @@ class Configuracoes(ttk.Frame):
         destino = db.copiar_para_nuvem(origem)
         self.recarregar()
         if destino is None:
-            messagebox.showwarning(
-                "Não deu para copiar",
-                f"A pasta '{texto}' não pôde ser usada. Verifique se ela existe e se você"
-                " tem permissão para gravar nela.", parent=self)
+            perguntas.avisar(self, "Não deu para copiar", f"A pasta '{texto}' não pôde ser usada. Verifique se ela existe e se você"
+                " tem permissão para gravar nela.")
             return
         self.app.notificar("Cópia de segurança enviada para a pasta externa.")
-        messagebox.showinfo("Pronto", f"Cópia guardada em:\n{destino}", parent=self)
+        perguntas.avisar(self, "Pronto", f"Cópia guardada em:\n{destino}")
 
     def desligar_nuvem(self) -> None:
         db.definir_pasta_backup_nuvem(None)
@@ -676,9 +659,7 @@ class Configuracoes(ttk.Frame):
             inicializacao.definir(ligar, self.var_inicio_bandeja.get())
         except OSError as erro:
             self.var_com_windows.set(not ligar)
-            messagebox.showwarning(
-                "Abrir com o Windows",
-                f"Não foi possível alterar esta opção:\n\n{erro}", parent=self)
+            perguntas.avisar(self, "Abrir com o Windows", f"Não foi possível alterar esta opção:\n\n{erro}")
             return
         self._ajustar_inicio_bandeja()
         if ligar:
@@ -702,18 +683,17 @@ class Configuracoes(ttk.Frame):
         db.set_config("juros_padrao", self.var_juros.get().replace(",", "."))
         self.app.aplicar_preferencias()
         self.app.notificar("Preferências salvas.")
-        messagebox.showinfo("Pronto", "Suas preferências foram salvas.", parent=self)
+        perguntas.avisar(self, "Pronto", "Suas preferências foram salvas.")
 
     def gerar_backup(self) -> None:
         caminho = db.backup_automatico()
         self.recarregar()
         if caminho is None:
-            messagebox.showinfo("Cópias de segurança",
-                                "Nada mudou desde a última cópia de hoje — não foi preciso"
-                                " criar outra.", parent=self)
+            perguntas.avisar(self, "Cópias de segurança", "Nada mudou desde a última cópia de hoje — não foi preciso"
+                                " criar outra.")
             return
         self.app.notificar("Cópia de segurança salva.")
-        messagebox.showinfo("Pronto", f"Cópia salva em:\n{caminho}", parent=self)
+        perguntas.avisar(self, "Pronto", f"Cópia salva em:\n{caminho}")
 
     def salvar_como(self) -> None:
         caminho = filedialog.asksaveasfilename(
@@ -722,12 +702,15 @@ class Configuracoes(ttk.Frame):
         if not caminho:
             return
         db.fazer_backup(Path(caminho))
-        messagebox.showinfo("Pronto", f"Cópia salva em:\n{caminho}", parent=self)
+        perguntas.avisar(self, "Pronto", f"Cópia salva em:\n{caminho}")
 
     def restaurar(self) -> None:
+        if len(self.tab_backups.selecionados()) > 1:
+            self.tab_backups.unica(self)
+            return None
         item = self.tab_backups.selecionado()
         if not item:
-            messagebox.showinfo("Cópias", "Escolha antes uma cópia da lista.", parent=self)
+            perguntas.avisar(self, "Cópias", "Escolha antes uma cópia da lista.")
             return
         self._restaurar(BACKUP_DIR / item)
 
@@ -738,21 +721,18 @@ class Configuracoes(ttk.Frame):
             self._restaurar(Path(caminho))
 
     def _restaurar(self, origem: Path) -> None:
-        if not messagebox.askyesno(
-                "Voltar para uma cópia",
-                f"Os dados de agora serão substituídos pelos do arquivo:\n{origem.name}\n\n"
-                "Uma cópia do estado atual será guardada antes, por segurança.\n\nContinuar?",
-                parent=self):
+        if not perguntas.confirmar(self, "Voltar para uma cópia", f"Os dados de agora serão substituídos pelos do arquivo:\n{origem.name}\n\n"
+                "Uma cópia do estado atual será guardada antes, por segurança.\n\nContinuar?"):
             return
         db.fazer_backup()
         try:
             db.restaurar_backup(origem)
         except Exception as erro:  # pragma: no cover - falha de disco
-            messagebox.showerror("Não foi possível", f"Erro ao restaurar:\n{erro}", parent=self)
+            perguntas.avisar(self, "Não foi possível", f"Erro ao restaurar:\n{erro}")
             return
         self.recarregar()
         self.app.recarregar_tudo()
-        messagebox.showinfo("Pronto", "Os dados daquela cópia foram restaurados.", parent=self)
+        perguntas.avisar(self, "Pronto", "Os dados daquela cópia foram restaurados.")
 
     def abrir_pasta(self) -> None:
         import os
@@ -772,10 +752,8 @@ class Configuracoes(ttk.Frame):
         self.recarregar()
         reparo = ("\n\nUm índice estava fora de sincronia e foi reconstruído —"
                   " nenhum registro se perdeu." if reparado else "")
-        messagebox.showinfo(
-            "Conferência",
-            f"Arquivo de dados: {'sem problemas' if estado == 'ok' else estado}"
-            f"{reparo}\n\n{equilibrio}", parent=self)
+        perguntas.avisar(self, "Conferência", f"Arquivo de dados: {'sem problemas' if estado == 'ok' else estado}"
+            f"{reparo}\n\n{equilibrio}")
 
     def exportar_lancamentos(self) -> None:
         ensure_dirs()
@@ -793,8 +771,8 @@ class Configuracoes(ttk.Frame):
                     services.para_br(mov["data"]), mov["rotulo"], mov["descricao"],
                     mov["categoria"], mov["conta"],
                     f"{mov['valor']:.2f}".replace(".", ","), mov["centro_custo"]])
-        messagebox.showinfo("Pronto", f"Arquivo salvo em:\n{caminho}\n\n"
-                                      "Ele pode ser aberto no Excel.", parent=self)
+        perguntas.avisar(self, "Pronto", f"Arquivo salvo em:\n{caminho}\n\n"
+                                      "Ele pode ser aberto no Excel.")
 
 
 # --------------------------------------------------------------------------- #
@@ -928,7 +906,7 @@ class JanelaTrilha(tk.Toplevel):
                     linha["historico"], f"{linha['valor']:.2f}".replace(".", ","),
                     linha["partidas"], linha["motivo"],
                     "existe" if linha["ainda_existe"] else "apagado"])
-        messagebox.showinfo("Pronto", f"Arquivo salvo em:\n{caminho}", parent=self)
+        perguntas.avisar(self, "Pronto", f"Arquivo salvo em:\n{caminho}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1021,8 +999,7 @@ class JanelaCategoriasSemUso(tk.Toplevel):
     def arquivar_escolhidas(self) -> None:
         escolhidas = self._escolhidas()
         if not escolhidas:
-            messagebox.showinfo(
-                "Arquivar", "Escolha antes uma ou mais categorias na lista.", parent=self)
+            perguntas.avisar(self, "Arquivar", "Escolha antes uma ou mais categorias na lista.")
             return
         self._arquivar(escolhidas)
 
@@ -1034,14 +1011,12 @@ class JanelaCategoriasSemUso(tk.Toplevel):
     def _arquivar(self, alvos: list[dict]) -> None:
         nomes = "\n".join(f"  · {c['codigo']}  {c['nome']}" for c in alvos[:15])
         resto = f"\n  ... e mais {len(alvos) - 15}" if len(alvos) > 15 else ""
-        if not messagebox.askyesno(
-                "Arquivar categorias",
-                f"Arquivar {len(alvos)} categoria(s)?\n\n{nomes}{resto}\n\n"
+        if not perguntas.confirmar(self, "Arquivar categorias", f"Arquivar {len(alvos)} categoria(s)?\n\n{nomes}{resto}\n\n"
                 "Elas saem dos seletores mas não são apagadas: para usar qualquer uma"
-                " de novo, basta reativá-la na tela Categorias.", parent=self):
+                " de novo, basta reativá-la na tela Categorias."):
             return
         total = services.arquivar_contas_sem_uso([c["id"] for c in alvos])
         self.recarregar()
         if self.ao_mudar:
             self.ao_mudar()
-        messagebox.showinfo("Pronto", f"{total} categoria(s) arquivada(s).", parent=self)
+        perguntas.avisar(self, "Pronto", f"{total} categoria(s) arquivada(s).")

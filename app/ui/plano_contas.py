@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import db, services
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import Cabecalho, Tabela, centralizar
 
@@ -104,9 +105,12 @@ class PlanoContas(ttk.Frame):
         DialogoConta(self, None, self.recarregar)
 
     def editar(self) -> None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Alterar", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Alterar", "Escolha antes uma linha da lista.")
             return
         DialogoConta(self, int(item), self.recarregar)
 
@@ -230,23 +234,20 @@ class DialogoConta(tk.Toplevel):
                 services.NATUREZA_PADRAO[tipo], self.var_analitica.get(), self.var_ativa.get(),
                 self.txt_obs.get("1.0", "end").strip())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
 
     def excluir(self) -> None:
         conta = services.obter_conta(self.conta_id)
-        if not messagebox.askyesno(
-                "Apagar",
-                f"Apagar {conta['nome']}?\n\nSe ela já foi usada em algum registro, o sistema"
-                " não deixa apagar — nesse caso, desmarque 'Ativa' para escondê-la.",
-                parent=self):
+        if not perguntas.confirmar(self, "Apagar", f"Apagar {conta['nome']}?\n\nSe ela já foi usada em algum registro, o sistema"
+                " não deixa apagar — nesse caso, desmarque 'Ativa' para escondê-la."):
             return
         try:
             services.excluir_conta(self.conta_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+            perguntas.avisar(self, "Não é possível apagar", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -309,26 +310,29 @@ class DialogoCentros(tk.Toplevel):
         try:
             services.salvar_centro(None, self.var_nome.get())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Grupos", str(erro), parent=self)
+            perguntas.avisar(self, "Grupos", str(erro))
             return
         self.var_nome.set("")
         self.recarregar()
 
     def alternar(self) -> None:
-        item = self.tabela.selecionado()
-        if not item:
-            return
-        centro = db.query_one("SELECT * FROM centro_custo WHERE id = ?", (int(item),))
-        services.salvar_centro(int(item), centro["nome"], not centro["ativo"])
+        """Liga ou desliga os grupos selecionados (um ou vários)."""
+        for item in self.tabela.selecionados():
+            centro = db.query_one("SELECT * FROM centro_custo WHERE id = ?", (int(item),))
+            services.salvar_centro(int(item), centro["nome"], not centro["ativo"])
         self.recarregar()
 
     def excluir(self) -> None:
-        item = self.tabela.selecionado()
-        if not item:
+        itens = self.tabela.selecionados()
+        if not itens:
             return
-        try:
-            services.excluir_centro(int(item))
-        except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
-            return
+        recusados = []
+        for item in itens:
+            try:
+                services.excluir_centro(int(item))
+            except services.RegraNegocioError as erro:
+                nome = self.tabela.tree.item(item, "values")[0]
+                recusados.append(f"• {nome}: {erro}")
         self.recarregar()
+        if recusados:
+            perguntas.avisar(self, "Não é possível apagar", "\n".join(recusados[:8]))

@@ -5,6 +5,7 @@ ela errar. O programa já sabe o que mudou e onde está o arquivo.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
 
 import pytest
@@ -23,6 +24,7 @@ def versao_nova(sistema, monkeypatch):
         "pagina": "https://exemplo/99",
         "arquivo": "https://exemplo/99/SistemaContabil.exe",
         "tamanho": 2048,
+        "digest": "sha256:" + hashlib.sha256(b"x" * 2048).hexdigest(),
         "publicada_em": "2026-10-24T23:00:00Z",
     }
     monkeypatch.setattr(atualizacao, "consultar", lambda *a, **k: dados)
@@ -134,6 +136,68 @@ def test_queda_de_conexao_nao_deixa_executavel_pela_metade(sistema, versao_nova,
         atualizacao.baixar(destino)
     assert not destino.exists()
     assert not destino.with_suffix(".exe.parcial").exists()
+
+
+def test_arquivo_trocado_no_caminho_e_recusado(sistema, versao_nova, monkeypatch,
+                                               tmp_path):
+    """Mesmo tamanho, conteúdo diferente: o SHA-256 não confere e nada é instalado."""
+    monkeypatch.setattr(atualizacao.urllib.request, "urlopen",
+                        lambda *a, **k: _Resposta(b"y" * 2048))
+    destino = tmp_path / "novo.exe"
+
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        atualizacao.baixar(destino)
+    assert not destino.exists()
+    assert not destino.with_suffix(".exe.parcial").exists()
+
+
+def test_sem_digest_nao_baixa(sistema, monkeypatch, tmp_path):
+    """Sem como conferir, o executável não é trazido."""
+    dados = {"versao": "99.0.0", "nome": "", "notas": "", "pagina": "p",
+             "arquivo": "https://exemplo/99/SistemaContabil.exe", "tamanho": 10,
+             "digest": "", "publicada_em": ""}
+    monkeypatch.setattr(atualizacao, "consultar", lambda *a, **k: dados)
+    atualizacao.verificar(forcar=True)
+    baixou = []
+    monkeypatch.setattr(atualizacao.urllib.request, "urlopen",
+                        lambda *a, **k: baixou.append(1))
+
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        atualizacao.baixar(tmp_path / "novo.exe")
+    assert baixou == [], "nem chega a baixar"
+
+
+def test_consulta_antiga_sem_digest_pergunta_de_novo(sistema, versao_nova, monkeypatch,
+                                                     tmp_path):
+    """Estado guardado por uma versão anterior, sem digest: busca-o na hora."""
+    from app import db
+    db.set_config("ultimo_digest_versao", "")
+    monkeypatch.setattr(atualizacao.urllib.request, "urlopen",
+                        lambda *a, **k: _Resposta(b"x" * 2048))
+
+    assert atualizacao.baixar(tmp_path / "novo.exe").exists()
+    assert atualizacao.estado_guardado()["digest"].startswith("sha256:")
+
+
+def test_o_digest_vem_da_resposta_do_github(sistema, monkeypatch):
+    import json
+
+    resposta = {"tag_name": "v99.0.0", "assets": [
+        {"name": "SistemaContabil.exe", "browser_download_url": "u", "size": 3,
+         "digest": "sha256:" + "a" * 64}]}
+
+    class _R:
+        def read(self):
+            return json.dumps(resposta).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(atualizacao.urllib.request, "urlopen", lambda *a, **k: _R())
+    assert atualizacao.consultar()["digest"] == "sha256:" + "a" * 64
 
 
 def test_versao_sem_arquivo_avisa(sistema, monkeypatch, tmp_path):
@@ -474,7 +538,7 @@ def test_fechar_sem_atualizar_encerra_o_programa(sistema, versao_nova, raiz_tk,
                                                  monkeypatch):
     modulo = importlib.reload(importlib.import_module("app.ui.versao"))
     monkeypatch.setattr(modulo.instalacao, "disponivel", lambda: True)
-    monkeypatch.setattr(modulo.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(modulo.perguntas, "confirmar", lambda *a, **k: True)
     encerrou = []
     janela = modulo.JanelaNovaVersao(raiz_tk, ao_desistir=lambda: encerrou.append(True))
     janela.grab_release()

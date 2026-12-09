@@ -111,6 +111,42 @@ class CaixaDeEscolha(_Caixa):
         self.destroy()
 
 
+class CaixaDeConfirmacao(_Caixa):
+    """Sim ou não — com o "Não" escolhido por padrão.
+
+    Substitui a caixa do Windows, que deixa o "Sim" pronto para um Enter
+    distraído. Aqui Enter e Esc respondem "não"; para dizer sim é preciso
+    clicar (ou ir até o botão com Tab).
+    """
+
+    def __init__(self, master, titulo: str, texto: str, sim: str = "Sim",
+                 nao: str = "Não"):
+        linhas = texto.count("\n") + len(texto) // 70
+        super().__init__(master, titulo, 560, min(220 + 20 * linhas, 640))
+        self.resposta = False
+        self._texto(texto, destaque=False).configure(style="Campo.TLabel")
+        acoes = ttk.Frame(self.corpo)
+        acoes.pack(fill="x", pady=(14, 0))
+        botao_sim = ttk.Button(acoes, text=sim, style="Primario.TButton",
+                               command=self._sim)
+        botao_sim.pack(side="right")
+        botao_nao = ttk.Button(acoes, text=nao, command=self.destroy)
+        botao_nao.pack(side="right", padx=8)
+        botao_nao.bind("<Return>", lambda _e: self.destroy())
+        botao_sim.bind("<Return>", lambda _e: self._sim())
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.apresentar(botao_nao)
+
+    def _sim(self) -> None:
+        self.resposta = True
+        self.destroy()
+
+
+def confirmar(master, titulo: str, texto: str, sim: str = "Sim", nao: str = "Não") -> bool:
+    """True só se a pessoa clicou em "Sim"."""
+    return CaixaDeConfirmacao(master, titulo, texto, sim, nao).resposta
+
+
 class CaixaDeMarcar(_Caixa):
     """Lista com uma caixinha por item: a pessoa marca quais quer.
 

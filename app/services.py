@@ -2205,6 +2205,119 @@ def excluir_lancamento(lancamento_id: int) -> None:
     _atualizar_faturas_se_cartao(contas)
 
 
+MESES_PARA_SUGERIR_REAJUSTE = 3
+
+
+def sugestoes_de_reajuste_de_renda(meses: int = MESES_PARA_SUGERIR_REAJUSTE) -> list[dict]:
+    """Rendas fixas que, mês após mês, entram com valor diferente do previsto.
+
+    Um mês diferente é desconto, falta, hora extra — fica só no mês. Mas
+    ``meses`` seguidos do mesmo lado do previsto, e parecidos entre si, são o
+    salário novo: a projeção inteira (orçamento, sobra, renda de referência)
+    está sendo feita sobre um número que não entra mais.
+    """
+    saida = []
+    for rec in db.query("SELECT * FROM recorrencia WHERE tipo = 'RECEBER' AND ativo = 1"):
+        previsto = round(float(rec["valor"]), 2)
+        if previsto <= 0:
+            continue
+        pagos = db.query(
+            "SELECT competencia, valor_liquidado FROM titulo"
+            " WHERE recorrencia_id = ? AND status = 'QUITADO' AND valor_liquidado IS NOT NULL"
+            " ORDER BY competencia DESC LIMIT ?", (rec["id"], meses))
+        if len(pagos) < meses:
+            continue
+        valores = [round(float(p["valor_liquidado"]), 2) for p in pagos]
+        diferentes = all(abs(v - previsto) / previsto > 0.02 for v in valores)
+        mesmo_lado = all(v < previsto for v in valores) or all(v > previsto for v in valores)
+        ordenados = sorted(valores)
+        mediana = ordenados[len(ordenados) // 2] if len(ordenados) % 2 else round(
+            (ordenados[len(ordenados) // 2 - 1] + ordenados[len(ordenados) // 2]) / 2, 2)
+        parecidos = (max(valores) - min(valores)) <= 0.10 * mediana
+        if not (diferentes and mesmo_lado and parecidos):
+            continue
+        if db.get_config(f"reajuste_renda_ignorado_{rec['id']}", "") == f"{mediana:.2f}":
+            continue
+        proximo = db.query_one(
+            "SELECT competencia FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
+            " ORDER BY competencia LIMIT 1", (rec["id"],))
+        saida.append({
+            "recorrencia_id": rec["id"],
+            "descricao": rec["descricao"],
+            "previsto": previsto,
+            "sugerido": mediana,
+            "meses": [p["competencia"] for p in reversed(pagos)],
+            "valores": list(reversed(valores)),
+            "a_partir_de": proximo["competencia"] if proximo else _mes_seguinte(mes_atual()),
+        })
+    return saida
+
+
+def ignorar_reajuste_de_renda(recorrencia_id: int, sugerido: float) -> None:
+    """'Não, o previsto está certo': cala a sugestão até os valores mudarem."""
+    db.set_config(f"reajuste_renda_ignorado_{recorrencia_id}", f"{sugerido:.2f}")
+
+
+def mudar_categoria(lancamento_id: int, categoria_id: int, aprender: bool = False) -> bool:
+    """Troca a categoria de um registro, mantendo o resto como está.
+
+    Devolve False quando já estava nessa categoria. Recusa o que não é um
+    gasto ou recebimento simples (uma categoria só) e a troca de gasto por
+    recebimento: isso mudaria o sentido do dinheiro, não só a classificação.
+    Com ``aprender``, a próxima importação parecida já vem nesta categoria.
+    """
+    lanc = db.query_one("SELECT * FROM lancamento WHERE id = ?", (lancamento_id,))
+    if lanc is None:
+        raise RegraNegocioError("Registro não encontrado.")
+    nova = obter_conta(categoria_id)
+    if nova is None or nova["tipo"] not in ("DESPESA", "RECEITA") \
+            or not nova["aceita_lancamento"]:
+        raise RegraNegocioError("Escolha uma categoria de gasto ou de recebimento.")
+    partidas = db.query(
+        "SELECT p.conta_id, p.tipo, p.valor, c.tipo AS tipo_conta FROM partida p"
+        " JOIN conta c ON c.id = p.conta_id WHERE p.lancamento_id = ? ORDER BY p.id",
+        (lancamento_id,))
+    de_categoria = [p for p in partidas if p["tipo_conta"] in ("DESPESA", "RECEITA")]
+    if len(de_categoria) != 1:
+        raise RegraNegocioError("Não é um gasto ou recebimento de uma categoria só:"
+                                " corrija este registro abrindo-o.")
+    atual = de_categoria[0]
+    if atual["tipo_conta"] != nova["tipo"]:
+        raise RegraNegocioError(
+            "É um gasto e a categoria escolhida é de recebimento (ou o contrário).")
+    if atual["conta_id"] == categoria_id:
+        return False
+    novas = [Partida(categoria_id if p is atual else p["conta_id"], p["tipo"],
+                     float(p["valor"])) for p in partidas]
+    salvar_lancamento(lancamento_id, lanc["data"], lanc["historico"], novas,
+                      documento=lanc["documento"] or "",
+                      centro_custo_id=lanc["centro_custo_id"])
+    if aprender:
+        from app import importacao
+        importacao.aprender_categoria(lanc["historico"], categoria_id)
+    return True
+
+
+def descricoes_usadas(categoria_id: int, limite: int = 15) -> list[str]:
+    """As descrições já usadas nesta categoria, das mais usadas às menos.
+
+    Serve de sugestão no campo Descrição: é ali que fica onde foi o gasto (a
+    loja, o app, a pessoa). Ficam de fora as que são só o nome da categoria —
+    elas não dizem nada além do que a categoria já diz.
+    """
+    conta = obter_conta(categoria_id)
+    if conta is None:
+        return []
+    linhas = db.query(
+        "SELECT TRIM(l.historico) AS texto, COUNT(*) AS usos, MAX(l.data) AS ultima"
+        " FROM lancamento l JOIN partida p ON p.lancamento_id = l.id"
+        " WHERE p.conta_id = ? AND TRIM(l.historico) <> '' AND TRIM(l.historico) <> ?"
+        "   AND l.origem = 'MANUAL'"
+        " GROUP BY TRIM(l.historico) ORDER BY usos DESC, ultima DESC LIMIT ?",
+        (categoria_id, conta["nome"].strip(), limite))
+    return [l["texto"] for l in linhas]
+
+
 def titulo_do_lancamento(lancamento_id: int):
     """A conta a pagar/receber cujo pagamento gerou este registro, se houver."""
     return db.query_one("SELECT * FROM titulo WHERE lancamento_id = ?", (lancamento_id,))

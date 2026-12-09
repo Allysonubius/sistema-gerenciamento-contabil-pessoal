@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from app import inicializacao, instalacao
+from app.ui import perguntas
 from app.config import APP_NAME, APP_VERSION, DATA_DIR
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import Cabecalho, centralizar
@@ -180,4 +181,4 @@ class DialogoInstalar(tk.Toplevel):
         if self.ao_instalar:
             self.ao_instalar(self.instalado, atalhos)
         else:
-            messagebox.showinfo("Pronto", f"Instalado em:\n{self.instalado}\n\n{atalhos}")
+            perguntas.avisar(None, "Pronto", f"Instalado em:\n{self.instalado}\n\n{atalhos}")

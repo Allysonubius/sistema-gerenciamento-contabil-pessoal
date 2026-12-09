@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import services
 from app.ui import perguntas
@@ -197,10 +197,12 @@ class JanelaInvestimentos(tk.Toplevel):
                          f"'{conta['nome']}' voltou para a lista de aplicações ativas.")
 
     def _selecionada(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Investimentos", "Escolha antes uma aplicação da lista.",
-                                parent=self)
+            perguntas.avisar(self, "Investimentos", "Escolha antes uma aplicação da lista.")
             return None
         return int(item)
 
@@ -368,7 +370,7 @@ class DialogoNovaAplicacao(tk.Toplevel):
                                     saldo, self.dt_data.get_iso(),
                                     conta_origem_id=self.sel_origem.get_conta_id())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -413,7 +415,7 @@ class DialogoMarcarInvestimento(tk.Toplevel):
                 raise services.RegraNegocioError("Escolha a conta.")
             services.marcar_como_investimento(conta_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -476,7 +478,7 @@ class DialogoMovimentoInvestimento(tk.Toplevel):
             else:
                 services.transferir(self.conta_id, outra, valor, data, "Resgate")
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -536,7 +538,7 @@ class DialogoRendimento(tk.Toplevel):
                 valor = -valor
             services.registrar_rendimento(self.conta_id, valor, self.dt_data.get_iso())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()

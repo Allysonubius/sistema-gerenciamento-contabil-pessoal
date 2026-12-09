@@ -257,8 +257,8 @@ def test_a_janela_mostra_a_prova_de_que_a_categoria_esta_vazia(ajustes):
 
 def test_a_janela_arquiva_so_as_escolhidas(ajustes, sistema, monkeypatch):
     tela, modulo = ajustes
-    monkeypatch.setattr(modulo.messagebox, "askyesno", lambda *a, **k: True)
-    monkeypatch.setattr(modulo.messagebox, "showinfo", lambda *a, **k: None)
+    monkeypatch.setattr(modulo.perguntas, "confirmar", lambda *a, **k: True)
+    monkeypatch.setattr(modulo.perguntas, "avisar", lambda *a, **k: None)
     janela = modulo.JanelaCategoriasSemUso(tela)
     janela.grab_release()
     try:
@@ -276,8 +276,8 @@ def test_a_janela_arquiva_so_as_escolhidas(ajustes, sistema, monkeypatch):
 def test_a_janela_avisa_quando_nada_foi_escolhido(ajustes, monkeypatch):
     tela, modulo = ajustes
     avisos = []
-    monkeypatch.setattr(modulo.messagebox, "showinfo",
-                        lambda *a, **k: avisos.append(a))
+    monkeypatch.setattr(modulo.perguntas, "avisar",
+                        lambda *a, **k: avisos.append(a[1:]))
     janela = modulo.JanelaCategoriasSemUso(tela)
     janela.grab_release()
     try:

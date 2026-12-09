@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import tkinter as tk
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import services
+from app.ui import perguntas
 from app.ui.theme import CORES
 from app.ui.widgets import Cabecalho, Cartao, Paginacao, Tabela
 
@@ -169,9 +170,12 @@ class Dividas(ttk.Frame):
 
     # ------------------------------------------------------------------ #
     def _selecionada(self) -> dict | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Dívidas", "Escolha antes uma dívida da lista.", parent=self)
+            perguntas.avisar(self, "Dívidas", "Escolha antes uma dívida da lista.")
             return None
         conta_id = int(item)
         return next((d for d in services.listar_dividas() if d["conta_id"] == conta_id), None)
@@ -217,11 +221,8 @@ class Dividas(ttk.Frame):
         if not divida:
             return
         if divida["emprestimo_id"] is None:
-            messagebox.showinfo(
-                "Parcelas",
-                "Esta dívida não tem plano de parcelas.\n\nUse 'Registrar pagamento' a cada"
-                " valor pago, ou 'Acertar saldo devedor' para informar quanto ainda falta.",
-                parent=self)
+            perguntas.avisar(self, "Parcelas", "Esta dívida não tem plano de parcelas.\n\nUse 'Registrar pagamento' a cada"
+                " valor pago, ou 'Acertar saldo devedor' para informar quanto ainda falta.")
             return
         from app.ui.financeiro import JanelaParcelas
         JanelaParcelas(self, divida["emprestimo_id"])
@@ -231,26 +232,20 @@ class Dividas(ttk.Frame):
         if not divida:
             return
         if divida["emprestimo_id"]:
-            if not messagebox.askyesno(
-                    "Apagar empréstimo",
-                    "O empréstimo e as parcelas em aberto serão apagados.\n\nConfirma?",
-                    parent=self):
+            if not perguntas.confirmar(self, "Apagar empréstimo", "O empréstimo e as parcelas em aberto serão apagados.\n\nConfirma?"):
                 return
             try:
                 services.excluir_emprestimo(divida["emprestimo_id"])
             except services.RegraNegocioError as erro:
-                messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+                perguntas.avisar(self, "Não é possível apagar", str(erro))
                 return
         else:
-            if not messagebox.askyesno(
-                    "Apagar dívida",
-                    f"Apagar '{divida['nome']}'?\n\nUse apenas se ela foi registrada por engano.",
-                    parent=self):
+            if not perguntas.confirmar(self, "Apagar dívida", f"Apagar '{divida['nome']}'?\n\nUse apenas se ela foi registrada por engano."):
                 return
             try:
                 services.excluir_conta_com_lancamentos(divida["conta_id"])
             except services.RegraNegocioError as erro:
-                messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+                perguntas.avisar(self, "Não é possível apagar", str(erro))
                 return
         self._apos()
 

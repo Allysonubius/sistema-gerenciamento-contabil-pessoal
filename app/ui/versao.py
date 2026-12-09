@@ -9,9 +9,10 @@ from __future__ import annotations
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import atualizacao, instalacao
+from app.ui import perguntas
 from app.config import DATA_DIR
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import Cabecalho, centralizar, trazer_para_frente
@@ -205,10 +206,8 @@ class JanelaNovaVersao(tk.Toplevel):
         # Atualizar é trocar o arquivo no lugar que já era dele: a pasta e os
         # atalhos ficam como estão, sem perguntar de novo o que já foi dito.
         self.liberado = True
-        if not messagebox.askyesno(
-                "Pronto",
-                f"Versão {self.estado['disponivel']} instalada.\n\n"
-                "Quer fechar esta janela e abrir a versão nova agora?", parent=self):
+        if not perguntas.confirmar(self, "Pronto", f"Versão {self.estado['disponivel']} instalada.\n\n"
+                "Quer fechar esta janela e abrir a versão nova agora?"):
             self.lbl_situacao.configure(
                 text="Instalada. Ela entra na próxima vez que você abrir o programa.",
                 foreground=CORES["sucesso"])
@@ -220,15 +219,10 @@ class JanelaNovaVersao(tk.Toplevel):
 
     def desistir(self) -> None:
         """Sair daqui sem atualizar custa fechar o programa."""
-        if self.baixando and not messagebox.askyesno(
-                "Cancelar", "O download está em andamento. Cancelar mesmo assim?",
-                parent=self):
+        if self.baixando and not perguntas.confirmar(self, "Cancelar", "O download está em andamento. Cancelar mesmo assim?"):
             return
-        if not self.liberado and not messagebox.askyesno(
-                "Fechar o programa",
-                f"A versão {self.estado['disponivel']} precisa ser instalada para"
-                " continuar usando o sistema.\n\nFechar o programa agora?",
-                parent=self):
+        if not self.liberado and not perguntas.confirmar(self, "Fechar o programa", f"A versão {self.estado['disponivel']} precisa ser instalada para"
+                " continuar usando o sistema.\n\nFechar o programa agora?"):
             return
         desistiu = not self.liberado
         self.destroy()

@@ -7,9 +7,10 @@ que mudou na versão evita a pessoa estranhar sozinha uma tela diferente.
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import atualizacao, services
+from app.ui import perguntas
 from app.config import APP_VERSION
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import Cabecalho, centralizar, trazer_para_frente
@@ -129,11 +130,8 @@ class DialogoFechamento(_Popup):
             self.ao_fechar(f"Tudo bem — volto a lembrar em {services.para_br(volta)}.")
 
     def nunca_mais(self) -> None:
-        if not messagebox.askyesno(
-                "Não avisar mais",
-                "Paro de avisar sobre fechamento de competência.\n\n"
-                "Dá para religar a qualquer momento em Ajustes. Fechar mesmo assim?",
-                parent=self):
+        if not perguntas.confirmar(self, "Não avisar mais", "Paro de avisar sobre fechamento de competência.\n\n"
+                "Dá para religar a qualquer momento em Ajustes. Fechar mesmo assim?"):
             return
         services.definir_lembrete(False)
         self.destroy()

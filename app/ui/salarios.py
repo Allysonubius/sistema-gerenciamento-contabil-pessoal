@@ -7,12 +7,13 @@ entrou, e o novo passa a gerar os meses à frente.
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import db, services
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
-from app.ui.widgets import (Cabecalho, Cartao, CampoData, CampoValor, SeletorConta, Tabela,
-                            centralizar)
+from app.ui.widgets import (Cabecalho, Cartao, CampoData, CampoValor, FaixaAviso,
+                            SeletorConta, Tabela, centralizar)
 
 SITUACOES = ("Todas", "Só as que ainda entram", "Só as encerradas")
 
@@ -34,6 +35,11 @@ class Salarios(ttk.Frame):
 
         corpo = ttk.Frame(self, padding=(24, 18))
         corpo.pack(fill="both", expand=True)
+        self._corpo = corpo
+        # Salário que entra diferente do previsto há meses: a projeção inteira
+        # está errada. A tarja sugere o valor novo, sem mudar nada sozinha.
+        self.faixa_reajuste = FaixaAviso(self)
+        self._sugestao: dict | None = None
         corpo.columnconfigure(0, weight=1)
         corpo.rowconfigure(3, weight=1)
 
@@ -140,6 +146,8 @@ class Salarios(ttk.Frame):
             str(len(ativas)), CORES["texto"],
             "somando " + services.moeda(round(sum(r["valor"] for r in ativas), 2)) + " por mês")
 
+        self._mostrar_sugestao_de_reajuste()
+
         if fontes_mes:
             self.lbl_fontes.configure(
                 text="\n".join(f"{f['fonte'][:40]}: {services.moeda(f['total'])}"
@@ -150,10 +158,55 @@ class Salarios(ttk.Frame):
                      " quando o dinheiro cair.")
 
     # ------------------------------------------------------------------ #
+    def _mostrar_sugestao_de_reajuste(self) -> None:
+        sugestoes = services.sugestoes_de_reajuste_de_renda()
+        if not sugestoes:
+            self._sugestao = None
+            self.faixa_reajuste.esconder()
+            return
+        s = self._sugestao = sugestoes[0]
+        lado = "menos" if s["sugerido"] < s["previsto"] else "mais"
+        self.faixa_reajuste.acoes([
+            ("Não, o previsto está certo", self._ignorar_reajuste),
+            (f"Usar {services.moeda(s['sugerido'])}", self._aplicar_reajuste),
+        ])
+        self.faixa_reajuste.mostrar(
+            f"'{s['descricao']}' entrou {lado} do que o previsto"
+            f" ({services.moeda(s['previsto'])}) nos últimos {len(s['meses'])} meses:"
+            f" {', '.join(services.moeda(v) for v in s['valores'])}."
+            f" Passar a prever {services.moeda(s['sugerido'])}?",
+            acima_de=self._corpo)
+
+    def _aplicar_reajuste(self) -> None:
+        s = self._sugestao
+        if not s:
+            return
+        try:
+            atingidos = services.aplicar_reajuste(s["recorrencia_id"], s["a_partir_de"],
+                                                  s["sugerido"])
+        except services.RegraNegocioError as erro:
+            perguntas.avisar(self, "Não foi possível", str(erro))
+            return
+        self.recarregar()
+        self.app.atualizar_dependentes()
+        self.app.notificar(
+            f"'{s['descricao']}' passou a prever {services.moeda(s['sugerido'])}"
+            f" a partir de {services.mes_curto(s['a_partir_de'])}"
+            f" ({atingidos} mês(es) em aberto). Os meses já recebidos não mudam.")
+
+    def _ignorar_reajuste(self) -> None:
+        s = self._sugestao
+        if s:
+            services.ignorar_reajuste_de_renda(s["recorrencia_id"], s["sugerido"])
+        self.recarregar()
+
     def _selecionada(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Salários", "Escolha antes uma fonte da lista.", parent=self)
+            perguntas.avisar(self, "Salários", "Escolha antes uma fonte da lista.")
             return None
         return int(item)
 
@@ -201,9 +254,7 @@ class Salarios(ttk.Frame):
             "SELECT * FROM titulo WHERE recorrencia_id = ? AND status = 'ABERTO'"
             " ORDER BY vencimento LIMIT 1", (rec_id,))
         if titulo is None:
-            messagebox.showinfo("Registrar recebimento",
-                                "Esta fonte não tem nenhum mês em aberto para receber.",
-                                parent=self)
+            perguntas.avisar(self, "Registrar recebimento", "Esta fonte não tem nenhum mês em aberto para receber.")
             return
         from app.ui.financeiro import DialogoBaixa
         DialogoBaixa(self, titulo["id"], self._apos)
@@ -306,13 +357,11 @@ class DialogoNovaRenda(tk.Toplevel):
                 self.dt_inicio.get_iso(), categoria,
                 conta_pagamento_id=self.sel_conta.get_conta_id())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
-        messagebox.showinfo(
-            "Fonte cadastrada",
-            f"'{descricao}' passa a entrar todo mês.\n\n{meses} mês(es) já foram lançados"
-            " em Contas a Pagar e Receber.", parent=self.master)
+        perguntas.avisar(self.master, "Fonte cadastrada", f"'{descricao}' passa a entrar todo mês.\n\n{meses} mês(es) já foram lançados"
+            " em Contas a Pagar e Receber.")
         self.destroy()
 
 

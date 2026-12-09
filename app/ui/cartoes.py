@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import tkinter as tk
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import services
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import (CampoData, CampoValor, Cabecalho, Cartao, SeletorConta, Tabela,
                             centralizar)
@@ -154,9 +155,12 @@ class Cartoes(ttk.Frame):
 
     # ------------------------------------------------------------------ #
     def _selecionado(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Cartões", "Escolha antes um cartão da lista.", parent=self)
+            perguntas.avisar(self, "Cartões", "Escolha antes um cartão da lista.")
             return None
         return int(item)
 
@@ -174,8 +178,8 @@ class Cartoes(ttk.Frame):
             return
         conta = services.obter_conta(conta_id)
         if conta["tipo"] != "PASSIVO":
-            messagebox.showinfo("Faturas", "Cartão pré-pago não tem fatura: o saldo é"
-                                           " descontado na hora da compra.", parent=self)
+            perguntas.avisar(self, "Faturas", "Cartão pré-pago não tem fatura: o saldo é"
+                                           " descontado na hora da compra.")
             return
         from app.ui.carteiras import JanelaFaturas
         JanelaFaturas(self, conta_id, self._apos)
@@ -196,8 +200,8 @@ class Cartoes(ttk.Frame):
             return
         conta = services.obter_conta(conta_id)
         if conta["tipo"] == "PASSIVO":
-            messagebox.showinfo("Carregar", "Cartão de crédito não se carrega: você usa e"
-                                            " paga a fatura depois.", parent=self)
+            perguntas.avisar(self, "Carregar", "Cartão de crédito não se carrega: você usa e"
+                                            " paga a fatura depois.")
             return
         from app.ui.carteiras import DialogoTransferencia
         DialogoTransferencia(self, None, self._apos)
@@ -208,10 +212,8 @@ class Cartoes(ttk.Frame):
             return
         cartao = next((c for c in services.listar_cartoes() if c["id"] == conta_id), None)
         if cartao is None or not cartao["fatura_titulo_id"]:
-            messagebox.showinfo(
-                "Pagar fatura",
-                "Este cartão não tem fatura em aberto. Confira se o dia de fechamento está"
-                " definido em 'Editar cartão'.", parent=self)
+            perguntas.avisar(self, "Pagar fatura", "Este cartão não tem fatura em aberto. Confira se o dia de fechamento está"
+                " definido em 'Editar cartão'.")
             return
         from app.ui.financeiro import DialogoBaixa
         DialogoBaixa(self, cartao["fatura_titulo_id"], self._apos)
@@ -220,9 +222,8 @@ class Cartoes(ttk.Frame):
         item = self.tabela.selecionado()
         cartao_id = int(item) if item else None
         if cartao_id is not None and services.obter_conta(cartao_id)["tipo"] != "PASSIVO":
-            messagebox.showinfo(
-                "Nova compra", "No pré-pago a compra é registrada em Entradas e Saídas, saindo"
-                               " do saldo dele — não há fatura.", parent=self)
+            perguntas.avisar(self, "Nova compra", "No pré-pago a compra é registrada em Entradas e Saídas, saindo"
+                               " do saldo dele — não há fatura.")
             return
         DialogoCompraCartao(self, cartao_id, self._apos)
 
@@ -231,8 +232,7 @@ class Cartoes(ttk.Frame):
         if conta_id is None:
             return
         if services.obter_conta(conta_id)["tipo"] != "PASSIVO":
-            messagebox.showinfo("Compras", "No pré-pago as compras ficam em Entradas e Saídas.",
-                                parent=self)
+            perguntas.avisar(self, "Compras", "No pré-pago as compras ficam em Entradas e Saídas.")
             return
         JanelaComprasCartao(self, conta_id, self._apos)
 
@@ -346,9 +346,12 @@ class JanelaComprasCartao(tk.Toplevel):
         self.lbl_total.configure(text=f"Total cobrado nas compras listadas: {services.moeda(total)}")
 
     def _selecionada(self) -> dict | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Compras", "Escolha antes uma compra da lista.", parent=self)
+            perguntas.avisar(self, "Compras", "Escolha antes uma compra da lista.")
             return None
         return next((c for c in services.listar_compras_cartao(self.cartao_id)
                      if c["id"] == int(item)), None)
@@ -361,16 +364,65 @@ class JanelaComprasCartao(tk.Toplevel):
         if compra is None:
             return
         if not compra["editavel"]:
-            messagebox.showinfo("Não dá para corrigir aqui", compra["motivo"], parent=self)
+            perguntas.avisar(self, "Não dá para corrigir aqui", compra["motivo"])
             return
         DialogoCompraCartao(self, self.cartao_id, self._apos, lancamento_id=compra["id"])
 
+    def _remover_varias(self, itens: list[str]) -> None:
+        todas = {c["id"]: c for c in services.listar_compras_cartao(self.cartao_id)}
+        compras = [todas[int(i)] for i in itens if int(i) in todas]
+        travadas = [c for c in compras if not c["editavel"]]
+        livres = [c for c in compras if c["editavel"]]
+        # Parcelas da mesma compra parcelada removem a compra inteira: uma vez só.
+        unicas, vistas = [], set()
+        for compra in livres:
+            chave = ("p", compra["compra_id"]) if compra["compra_id"] else ("l", compra["id"])
+            if chave not in vistas:
+                vistas.add(chave)
+                unicas.append(compra)
+        if not unicas:
+            perguntas.avisar(self, "Remover compras",
+                             "Nenhuma das selecionadas pode ser removida aqui.",
+                             destaque=travadas[0]["motivo"] if travadas else "")
+            return
+        total = round(sum(c["valor"] for c in unicas), 2)
+        lista = "\n".join(f"• {c['descricao']} — {services.moeda(c['valor'])}"
+                          for c in unicas[:8])
+        if len(unicas) > 8:
+            lista += f"\n• … e mais {len(unicas) - 8}"
+        if any(c["compra_id"] for c in unicas):
+            lista += "\n\nCompras parceladas saem inteiras; parcelas em faturas já pagas ficam."
+        if travadas:
+            lista += f"\n\n{len(travadas)} ficam de fora (fatura paga ou lançadas em outra tela)."
+        if perguntas.escolher(
+                self, "Remover compras",
+                f"Remover {len(unicas)} compra(s), somando {services.moeda(total)}?",
+                [("Não, deixar como está", "", None),
+                 (f"Sim, remover as {len(unicas)}", "As faturas serão atualizadas.", "sim")],
+                detalhe=lista) != "sim":
+            return
+        removidas, recusadas = 0, []
+        for compra in unicas:
+            try:
+                services.remover_compra_cartao(compra["id"])
+                removidas += 1
+            except services.RegraNegocioError as erro:
+                recusadas.append(f"• {compra['descricao']}: {erro}")
+        self._apos()
+        if recusadas:
+            perguntas.avisar(self, "Remover compras", "\n".join(recusadas[:8]),
+                             destaque=f"{removidas} removida(s); {len(recusadas)} não.")
+
     def remover(self) -> None:
+        itens = self.tabela.selecionados()
+        if len(itens) > 1:
+            self._remover_varias(itens)
+            return
         compra = self._selecionada()
         if compra is None:
             return
         if not compra["editavel"]:
-            messagebox.showinfo("Não dá para remover aqui", compra["motivo"], parent=self)
+            perguntas.avisar(self, "Não dá para remover aqui", compra["motivo"])
             return
         if compra["compra_id"]:
             pergunta = (f"'{compra['descricao'].rsplit(' (', 1)[0]}' é parcelada. Remover a"
@@ -378,18 +430,17 @@ class JanelaComprasCartao(tk.Toplevel):
         else:
             pergunta = (f"Remover a compra '{compra['descricao']}' de"
                         f" {services.moeda(compra['valor'])}? A fatura será atualizada.")
-        if not messagebox.askyesno("Remover compra", pergunta, parent=self):
+        if not perguntas.confirmar(self, "Remover compra", pergunta):
             return
         try:
             resultado = services.remover_compra_cartao(compra["id"])
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self._apos()
         if resultado["mantidas"]:
-            messagebox.showinfo("Compra removida",
-                                f"{resultado['removidas']} parcela(s) removida(s);"
-                                f" {resultado['mantidas']} em fatura paga continuam.", parent=self)
+            perguntas.avisar(self, "Compra removida", f"{resultado['removidas']} parcela(s) removida(s);"
+                                f" {resultado['mantidas']} em fatura paga continuam.")
 
     def _apos(self) -> None:
         todas = self.cb_fatura.get() == self.TODAS
@@ -609,11 +660,9 @@ class DialogoCompraCartao(tk.Toplevel):
             limite = services.limite_do_cartao(cartao_id)
             acrescimo = valor - self._valor_original
             if limite["limite"] > 0.005 and acrescimo > limite["disponivel"] + 0.005:
-                if not messagebox.askyesno(
-                        "Passa do limite",
-                        f"Com {services.moeda(valor)} a compra passa do que está livre no"
+                if not perguntas.confirmar(self, "Passa do limite", f"Com {services.moeda(valor)} a compra passa do que está livre no"
                         f" cartão ({services.moeda(limite['disponivel'])}).\n\n"
-                        "Salvar mesmo assim?", parent=self):
+                        "Salvar mesmo assim?"):
                     return
             if self.compra and self.compra["compra_id"]:
                 services.editar_compra_parcelada(self.compra["compra_id"], self.var_desc.get(),
@@ -629,14 +678,12 @@ class DialogoCompraCartao(tk.Toplevel):
                     cartao_id, categoria_id, valor, data, self.var_desc.get(), self._parcelas())
                 titulo = "Compra lançada"
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível salvar", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível salvar", str(erro))
             return
         self.ao_salvar()
         if info and not (self.compra and self.compra["compra_id"]):
-            messagebox.showinfo(
-                titulo, f"{'Corrigida' if self.compra else 'Lançada'} na fatura de"
-                        f" {info['nome']}, que vence em {services.para_br(info['vencimento'])}.",
-                parent=self.master)
+            perguntas.avisar(self.master, titulo, f"{'Corrigida' if self.compra else 'Lançada'} na fatura de"
+                        f" {info['nome']}, que vence em {services.para_br(info['vencimento'])}.")
         self.destroy()
 
     def remover(self) -> None:
@@ -648,12 +695,12 @@ class DialogoCompraCartao(tk.Toplevel):
         else:
             pergunta = (f"Remover a compra de {services.moeda(self.compra['valor'])}?"
                         " A fatura será atualizada.")
-        if not messagebox.askyesno("Remover compra", pergunta, parent=self):
+        if not perguntas.confirmar(self, "Remover compra", pergunta):
             return
         try:
             services.remover_compra_cartao(self.lancamento_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível remover", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível remover", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -912,7 +959,7 @@ class DialogoCartao(tk.Toplevel):
                                                  self.sel_pagamento.get_conta_id())
                 services.descontar_faturas_da_garantia()
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()

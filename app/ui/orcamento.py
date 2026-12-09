@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import services
 from app.ui import perguntas
@@ -463,7 +463,7 @@ class DialogoTeto(tk.Toplevel):
             competencia = self.competencia if self.var_so_este.get() else ""
             services.definir_orcamento(conta_id, valor, competencia)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -542,9 +542,12 @@ class JanelaMetas(tk.Toplevel):
         self.tabela.finalizar()
 
     def _selecionada(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Objetivos", "Escolha antes um objetivo da lista.", parent=self)
+            perguntas.avisar(self, "Objetivos", "Escolha antes um objetivo da lista.")
             return None
         return int(item)
 
@@ -557,12 +560,25 @@ class JanelaMetas(tk.Toplevel):
             DialogoMeta(self, meta_id, self._apos)
 
     def excluir(self) -> None:
+        itens = self.tabela.selecionados()
+        if len(itens) > 1:
+            nomes = "\n".join(f"• {self.tabela.tree.item(i, 'values')[0]}" for i in itens[:8])
+            if perguntas.escolher(
+                    self, "Apagar objetivos", f"Apagar {len(itens)} objetivos?",
+                    [("Não, deixar como está", "", None),
+                     (f"Sim, apagar os {len(itens)}",
+                      "O dinheiro guardado continua na conta.", "sim")],
+                    detalhe=nomes) != "sim":
+                return
+            for item in itens:
+                services.excluir_meta(int(item))
+            self._apos()
+            return
         meta_id = self._selecionada()
         if not meta_id:
             return
-        if not messagebox.askyesno("Apagar objetivo",
-                                   "O objetivo será apagado. O dinheiro guardado continua na"
-                                   " conta.\n\nConfirma?", parent=self):
+        if not perguntas.confirmar(self, "Apagar objetivo", "O objetivo será apagado. O dinheiro guardado continua na"
+                                   " conta.\n\nConfirma?"):
             return
         services.excluir_meta(meta_id)
         self._apos()
@@ -637,7 +653,7 @@ class DialogoMeta(tk.Toplevel):
             services.salvar_meta(self.meta_id, self.var_nome.get(), self.cp_valor.get_valor(),
                                  data_alvo, self.sel_conta.get_conta_id())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -733,7 +749,7 @@ class JanelaPoupanca(tk.Toplevel):
             services.definir_percentual_de_poupanca(
                 services.para_float(self.var_pct.get() or "0"))
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.recarregar()
         if self.ao_mudar:

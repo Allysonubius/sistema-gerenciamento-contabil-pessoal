@@ -5,7 +5,7 @@ import calendar
 import re
 import tkinter as tk
 from datetime import date, timedelta
-from tkinter import messagebox, ttk
+from tkinter import ttk
 from typing import Callable, Iterable
 
 from app import services
@@ -130,7 +130,8 @@ class CampoData(ttk.Frame):
             return
         problema = self._dentro_dos_limites(iso)
         if problema:
-            messagebox.showwarning("Data fora do período", problema, parent=self.winfo_toplevel())
+            from app.ui import perguntas      # perguntas importa widgets
+            perguntas.avisar(self.winfo_toplevel(), "Data fora do período", problema)
             iso = self._minimo if self._minimo and iso < self._minimo else self._maximo
         self.set_iso(iso)
 
@@ -786,6 +787,23 @@ class Tabela(ttk.Frame):
     def _selecionar_tudo(self, _evento=None):
         self.tree.selection_set(self.tree.get_children())
         return "break"
+
+    def unica(self, janela=None, acao: str = "Esta ação") -> str | None:
+        """A linha selecionada, para ações que só fazem sentido numa linha.
+
+        Com várias selecionadas, avisa e devolve None — em vez de agir em
+        silêncio só sobre a primeira, que é o que a pessoa não esperava.
+        """
+        itens = self.selecionados()
+        if len(itens) > 1:
+            from app.ui import perguntas
+            perguntas.avisar(
+                janela or self, "Uma linha por vez",
+                f"{acao} é feita numa linha por vez. Deixe só uma selecionada"
+                " (clique nela sem segurar Ctrl ou Shift) e tente de novo.",
+                destaque=f"{len(itens)} linhas estão selecionadas.")
+            return None
+        return itens[0] if itens else None
 
     def selecionados(self) -> list[str]:
         """Todas as linhas selecionadas, na ordem em que aparecem na lista."""

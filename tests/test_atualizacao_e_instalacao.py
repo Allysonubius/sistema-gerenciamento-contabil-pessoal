@@ -280,7 +280,7 @@ def test_a_troca_fecha_a_janela_mesmo_se_a_copia_nao_subir(sistema, monkeypatch)
     fechou = []
     monkeypatch.setattr(instancia, "liberar", lambda: None)
     monkeypatch.setattr(db, "fechar", lambda: None)
-    monkeypatch.setattr(main_window.messagebox, "showwarning",
+    monkeypatch.setattr(main_window.perguntas, "avisar",
                         lambda *a, **k: None)
 
     def falhar(*_a, **_k):

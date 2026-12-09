@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import tkinter as tk
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import db, instancia
+from app.ui import perguntas
 from app.config import APP_NAME, APP_VERSION, modo_demonstracao
 from app.tray import BandejaSistema
 from app.ui import theme
@@ -586,11 +587,8 @@ class Aplicacao(tk.Tk):
             instalacao.recusar_convite()
 
     def _apos_instalar(self, destino, atalhos: str) -> None:
-        if not messagebox.askyesno(
-                "Pronto",
-                f"Instalado em:\n{destino}\n\n{atalhos}\n\n"
-                "Quer que eu feche esta janela e abra a cópia instalada agora?",
-                parent=self):
+        if not perguntas.confirmar(self, "Pronto", f"Instalado em:\n{destino}\n\n{atalhos}\n\n"
+                "Quer que eu feche esta janela e abra a cópia instalada agora?"):
             self.notificar("Programa instalado neste computador.")
             return
         self._trocar_para_a_copia_instalada(destino)
@@ -628,10 +626,8 @@ class Aplicacao(tk.Tk):
             logging.info("Cópia instalada iniciada: %s", destino)
         except OSError as erro:
             logging.exception("Não foi possível abrir a cópia instalada")
-            messagebox.showwarning(
-                "Não foi possível abrir",
-                f"O programa foi instalado, mas não consegui abri-lo:\n\n{erro}\n\n"
-                "Use o atalho no menu Iniciar.", parent=self)
+            perguntas.avisar(self, "Não foi possível abrir", f"O programa foi instalado, mas não consegui abri-lo:\n\n{erro}\n\n"
+                "Use o atalho no menu Iniciar.")
         self.destroy()
 
     def atualizar_dependentes(self) -> None:
@@ -723,9 +719,7 @@ class Aplicacao(tk.Tk):
     def encerrar(self) -> None:
         if self._encerrando:
             return
-        if not messagebox.askyesno("Fechar o sistema",
-                                   "Deseja fechar o sistema?\n\nSeus dados já estão salvos.",
-                                   parent=self):
+        if not perguntas.confirmar(self, "Fechar o sistema", "Deseja fechar o sistema?\n\nSeus dados já estão salvos."):
             return
         self._encerrando = True
         try:

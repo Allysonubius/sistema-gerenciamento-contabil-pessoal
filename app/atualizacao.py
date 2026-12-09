@@ -184,6 +184,9 @@ def consultar(tempo_limite: float = TEMPO_LIMITE_S) -> dict | None:
         "pagina": dados.get("html_url") or URL_RELEASES,
         "arquivo": (arquivo or {}).get("browser_download_url", ""),
         "tamanho": int((arquivo or {}).get("size", 0)),
+        # O GitHub calcula o SHA-256 de cada arquivo publicado ("sha256:...").
+        # É com ele que o download é conferido antes de virar o programa.
+        "digest": str((arquivo or {}).get("digest") or ""),
         "publicada_em": dados.get("published_at", ""),
     }
 
@@ -213,6 +216,7 @@ def verificar(forcar: bool = False) -> dict:
     banco.set_config("ultima_nota_versao", dados["notas"])
     banco.set_config("ultimo_arquivo_versao", dados["arquivo"])
     banco.set_config("ultimo_tamanho_versao", str(dados["tamanho"]))
+    banco.set_config("ultimo_digest_versao", dados.get("digest", ""))
     banco.set_config("ultima_data_versao", dados["publicada_em"])
     return _montar(dados["versao"], dados["pagina"], dados)
 
@@ -241,6 +245,7 @@ def _montar(versao: str, pagina: str, dados: dict | None) -> dict:
         "notas": banco.get_config("ultima_nota_versao", ""),
         "arquivo": banco.get_config("ultimo_arquivo_versao", ""),
         "tamanho": tamanho,
+        "digest": banco.get_config("ultimo_digest_versao", ""),
         "publicada_em": banco.get_config("ultima_data_versao", ""),
         "falhou": False,
         "motivo": "",
@@ -355,19 +360,48 @@ def em_texto(notas: str, largura: int = 96) -> str:
     return "\n".join(saida).strip()
 
 
+def _sha256_esperado(estado: dict) -> str:
+    """O SHA-256 que o arquivo tem de ter, em hexadecimal minúsculo.
+
+    A consulta guardada antes desta versão não tinha o digest: nesse caso
+    pergunta de novo ao GitHub. Sem digest nenhum, não baixa — instalar um
+    executável que não dá para conferir é justamente o que se quer evitar.
+    """
+    digest = (estado.get("digest") or "").strip()
+    if not digest:
+        dados = consultar()
+        if dados and dados.get("arquivo") == estado["arquivo"]:
+            digest = (dados.get("digest") or "").strip()
+            if digest:
+                _banco().set_config("ultimo_digest_versao", digest)
+    algoritmo, _, valor = digest.partition(":")
+    if algoritmo.lower() != "sha256" or len(valor) != 64:
+        raise RuntimeError(
+            "Esta versão não informou a assinatura (SHA-256) do arquivo, então não"
+            " há como conferir o download. Por segurança, a atualização automática"
+            " foi recusada.")
+    return valor.lower()
+
+
 def baixar(destino, progresso=None, tempo_limite: float = 60.0):
     """Traz o executável da versão nova. Devolve o caminho baixado.
 
     ``progresso`` recebe (bytes_vindos, bytes_totais) de tempos em tempos. O
     arquivo é escrito com outro nome e só no fim ganha o definitivo: uma queda
     de conexão deixa lixo, não um executável pela metade.
+
+    Antes de ganhar o nome definitivo, o arquivo tem o SHA-256 conferido com o
+    que o GitHub informou na release. Não batendo — download corrompido ou
+    arquivo trocado no caminho —, ele é apagado e nada é instalado.
     """
+    import hashlib
     from pathlib import Path
 
     estado = estado_guardado()
     url = estado["arquivo"]
     if not url:
         raise RuntimeError("Esta versão não trouxe um arquivo para baixar.")
+    esperado = _sha256_esperado(estado)
 
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -379,12 +413,14 @@ def baixar(destino, progresso=None, tempo_limite: float = 60.0):
         with urllib.request.urlopen(requisicao, timeout=tempo_limite) as resposta:
             total = int(resposta.headers.get("Content-Length") or estado["tamanho"] or 0)
             vindos = 0
+            resumo = hashlib.sha256()
             with open(parcial, "wb") as arquivo:
                 while True:
                     pedaco = resposta.read(262144)
                     if not pedaco:
                         break
                     arquivo.write(pedaco)
+                    resumo.update(pedaco)
                     vindos += len(pedaco)
                     if progresso is not None:
                         progresso(vindos, total)
@@ -397,6 +433,15 @@ def baixar(destino, progresso=None, tempo_limite: float = 60.0):
         raise RuntimeError(
             "O arquivo veio incompleto"
             f" ({vindos:,} de {estado['tamanho']:,} bytes). Tente de novo.")
+
+    obtido = resumo.hexdigest()
+    if obtido != esperado:
+        parcial.unlink(missing_ok=True)
+        logging.warning("SHA-256 não confere: esperado %s, veio %s", esperado, obtido)
+        raise RuntimeError(
+            "O arquivo baixado não é o que foi publicado (a assinatura SHA-256 não"
+            " confere). Por segurança ele foi apagado e nada foi instalado."
+            " Tente de novo mais tarde.")
 
     destino.unlink(missing_ok=True)
     parcial.rename(destino)

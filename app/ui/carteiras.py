@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import services
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import (BarraFiltro, Cabecalho, CampoData, CampoValor,
                             FaixaPatrimonio, Paginacao, SeletorConta, Tabela,
@@ -108,9 +109,12 @@ class Carteiras(ttk.Frame):
         self.faixa.recarregar()
 
     def _selecionada(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Minhas Contas", "Escolha antes uma conta da lista.", parent=self)
+            perguntas.avisar(self, "Minhas Contas", "Escolha antes uma conta da lista.")
             return None
         return int(item)
 
@@ -127,7 +131,7 @@ class Carteiras(ttk.Frame):
         try:
             services.definir_conta_dinheiro(conta_id, entra)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não dá para marcar", str(erro), parent=self)
+            perguntas.avisar(self, "Não dá para marcar", str(erro))
             return
         self._apos()
         self.app.notificar(
@@ -296,14 +300,11 @@ class DialogoNovaConta(tk.Toplevel):
                     conta_id, int(self.var_fechamento.get()), int(self.var_vencimento.get()),
                     services.para_float(self.var_rotativo.get() or "0"))
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         conta = services.obter_conta(conta_id)
-        messagebox.showinfo(
-            "Conta criada",
-            f"'{conta['nome']}' já pode ser usada nos registros de entrada e saída.",
-            parent=self)
+        perguntas.avisar(self, "Conta criada", f"'{conta['nome']}' já pode ser usada nos registros de entrada e saída.")
         self.destroy()
 
 
@@ -371,12 +372,11 @@ class DialogoAcerto(tk.Toplevel):
                 self.conta_id, self.cp_valor.get_valor(), self.dt_data.get_iso(),
                 self.var_motivo.get())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         if lancamento is None:
-            messagebox.showinfo("Tudo certo", "O saldo já estava correto — nada foi lançado.",
-                                parent=self)
+            perguntas.avisar(self, "Tudo certo", "O saldo já estava correto — nada foi lançado.")
         self.destroy()
 
 
@@ -446,7 +446,7 @@ class DialogoTransferencia(tk.Toplevel):
             services.transferir(origem, destino, self.cp_valor.get_valor(),
                                 self.dt_data.get_iso(), self.var_desc.get())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -558,7 +558,7 @@ class DialogoCompraParcelada(tk.Toplevel):
                 int(self.var_parcelas.get()), self.dt_primeira.get_iso()[:7],
                 self.dt_compra.get_iso())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -648,28 +648,40 @@ class JanelaParceladas(tk.Toplevel):
 
     def mudar_valor(self) -> None:
         """Corrige o valor total: só as parcelas ainda não faturadas mudam."""
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Compras parceladas", "Escolha antes uma compra da lista.",
-                                parent=self)
+            perguntas.avisar(self, "Compras parceladas", "Escolha antes uma compra da lista.")
             return
         DialogoValorParcelada(self, int(item), self._apos)
 
     def cancelar(self) -> None:
+        itens = self.tabela.selecionados()
+        if len(itens) > 1:
+            if perguntas.escolher(
+                    self, "Cancelar parcelas futuras",
+                    f"Cancelar as parcelas futuras de {len(itens)} compras?",
+                    [("Não, deixar como está", "", None),
+                     ("Sim, cancelar",
+                      "As parcelas que ainda não venceram são apagadas; as já lançadas"
+                      " continuam no histórico.", "sim")]) != "sim":
+                return
+            removidas = sum(services.excluir_compra_parcelada(int(i)) for i in itens)
+            self._apos()
+            perguntas.avisar(self, "Pronto", f"{removidas} parcela(s) futura(s) removida(s).")
+            return
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Compras parceladas", "Escolha antes uma compra da lista.",
-                                parent=self)
+            perguntas.avisar(self, "Compras parceladas", "Escolha antes uma compra da lista.")
             return
-        if not messagebox.askyesno(
-                "Cancelar parcelas futuras",
-                "As parcelas que ainda não venceram serão apagadas. As que já foram lançadas"
-                " continuam no histórico.\n\nConfirma?", parent=self):
+        if not perguntas.confirmar(self, "Cancelar parcelas futuras", "As parcelas que ainda não venceram serão apagadas. As que já foram lançadas"
+                " continuam no histórico.\n\nConfirma?"):
             return
         removidas = services.excluir_compra_parcelada(int(item))
         self._apos()
-        messagebox.showinfo("Pronto", f"{removidas} parcela(s) futura(s) removida(s).",
-                            parent=self)
+        perguntas.avisar(self, "Pronto", f"{removidas} parcela(s) futura(s) removida(s).")
 
     def _apos(self) -> None:
         self.recarregar()
@@ -729,11 +741,11 @@ class DialogoValorParcelada(tk.Toplevel):
             recalculadas = services.ajustar_compra_parcelada(self.compra_id,
                                                              self.cp_valor.get_valor())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
-        messagebox.showinfo("Pronto", f"{recalculadas} parcela(s) futura(s) foram"
-                                      " recalculadas.", parent=self.master)
+        perguntas.avisar(self.master, "Pronto", f"{recalculadas} parcela(s) futura(s) foram"
+                                      " recalculadas.")
         self.destroy()
 
 
@@ -964,7 +976,7 @@ class DialogoCicloFatura(tk.Toplevel):
             _db.execute("UPDATE conta SET limite = ? WHERE id = ?", (limite, self.conta_id))
             services.fechar_faturas()
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import tkinter as tk
 from datetime import date, timedelta
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from app import db, services
 from app.ui import perguntas
@@ -676,11 +676,8 @@ class Financeiro(ttk.Frame):
         if resultado["pendentes"]:
             nomes = "\n".join(f"• {p['descricao']} — vence em {services.para_br(p['vencimento'])}"
                               f" ({p['motivo']})" for p in resultado["pendentes"])
-            messagebox.showwarning(
-                "Débito automático pendente",
-                "Estas contas estão marcadas como automáticas, mas o sistema não conseguiu"
-                f" descontar:\n\n{nomes}\n\nCorrija o cadastro ou marque como paga na mão.",
-                parent=self)
+            perguntas.avisar(self, "Débito automático pendente", "Estas contas estão marcadas como automáticas, mas o sistema não conseguiu"
+                f" descontar:\n\n{nomes}\n\nCorrija o cadastro ou marque como paga na mão.")
 
     @staticmethod
     def _texto_pagamento(titulo) -> str:
@@ -691,9 +688,12 @@ class Financeiro(ttk.Frame):
 
     # ------------------------------------------------------------------ #
     def _selecionado(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Contas", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Contas", "Escolha antes uma linha da lista.")
             return None
         return int(item)
 
@@ -732,15 +732,16 @@ class Financeiro(ttk.Frame):
         DialogoTitulo(self, None, self._apos)
 
     def remarcar(self) -> None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Mudar a data",
-                                "Escolha antes a conta que você quer remarcar.",
-                                parent=self)
+            perguntas.avisar(self, "Mudar a data", "Escolha antes a conta que você quer remarcar.")
             return
         pode, motivo = services.pode_remarcar(int(item))
         if not pode:
-            messagebox.showwarning("Não dá para remarcar", motivo, parent=self)
+            perguntas.avisar(self, "Não dá para remarcar", motivo)
             return
         DialogoRemarcar(self, int(item), self._apos_remarcar)
 
@@ -798,23 +799,19 @@ class Financeiro(ttk.Frame):
         """
         titulo = self._titulo_selecionado()
         if titulo is None:
-            messagebox.showinfo("Contas", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Contas", "Escolha antes uma linha da lista.")
             return
         regra = self._regra_da_linha(titulo)
         if regra is None:
-            messagebox.showinfo(
-                "Não é uma conta fixa",
-                f"'{titulo['descricao']}' é uma conta avulsa: ela só existe neste mês.\n\n"
-                "Para tirá-la da lista use 'Cancelar conta' ou 'Apagar'.", parent=self)
+            perguntas.avisar(self, "Não é uma conta fixa", f"'{titulo['descricao']}' é uma conta avulsa: ela só existe neste mês.\n\n"
+                "Para tirá-la da lista use 'Cancelar conta' ou 'Apagar'.")
             return
 
         recebe = titulo["tipo"] == "RECEBER"
         if not regra["ativo"]:
-            if not messagebox.askyesno(
-                    "Ativar",
-                    f"'{titulo['descricao']}' volta a"
+            if not perguntas.confirmar(self, "Ativar", f"'{titulo['descricao']}' volta a"
                     f" {'entrar' if recebe else 'ser cobrada'} todo mês, a partir deste.\n\n"
-                    "Os próximos meses voltam para a lista.\n\nConfirma?", parent=self):
+                    "Os próximos meses voltam para a lista.\n\nConfirma?"):
                 return
             criados = services.reativar_recorrencia(regra["id"])
             self._apos()
@@ -826,13 +823,11 @@ class Financeiro(ttk.Frame):
             "SELECT COUNT(*) AS c FROM titulo WHERE recorrencia_id = ?"
             " AND status = 'ABERTO' AND competencia >= ?",
             (titulo["recorrencia_id"], services.mes_atual()))["c"]
-        if not messagebox.askyesno(
-                "Desativar",
-                f"'{titulo['descricao']}' deixa de"
+        if not perguntas.confirmar(self, "Desativar", f"'{titulo['descricao']}' deixa de"
                 f" {'entrar' if recebe else 'ser cobrada'} deste mês em diante.\n\n"
                 f"{em_aberto} mês(es) em aberto saem da lista agora, incluindo o mês atual."
                 f" Tudo o que já foi {'recebido' if recebe else 'pago'} continua no"
-                " histórico.\n\nConfirma?", parent=self):
+                " histórico.\n\nConfirma?"):
             return
         removidos = services.pausar_recorrencia(titulo["recorrencia_id"])
         self._apos()
@@ -844,21 +839,18 @@ class Financeiro(ttk.Frame):
         """Liga ou desliga o débito automático da conta escolhida."""
         titulo = self._titulo_selecionado()
         if titulo is None:
-            messagebox.showinfo("Contas", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Contas", "Escolha antes uma linha da lista.")
             return
         ligar = not titulo["pagamento_automatico"]
         propagar = False
         if titulo["recorrencia_id"]:
-            propagar = messagebox.askyesno(
-                "Débito automático",
-                f"'{titulo['descricao']}' é uma conta fixa.\n\n"
+            propagar = perguntas.confirmar(self, "Débito automático", f"'{titulo['descricao']}' é uma conta fixa.\n\n"
                 + ("Valer também para os próximos meses?" if ligar
-                   else "Tirar também dos próximos meses?"),
-                parent=self)
+                   else "Tirar também dos próximos meses?"))
         try:
             services.definir_pagamento_automatico(titulo["id"], ligar, propagar_fixa=propagar)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Débito automático", str(erro), parent=self)
+            perguntas.avisar(self, "Débito automático", str(erro))
             return
         self._apos()
         if ligar:
@@ -874,12 +866,13 @@ class Financeiro(ttk.Frame):
             self.baixar()
 
     def baixar(self) -> None:
-        titulo_id = self._selecionado()
+        varias = self._varias_linhas()
+        titulo_id = (int(self.tabela.selecionados()[0]) if varias
+                     else self._selecionado())
         if not titulo_id:
             return
-        varias = self._varias_linhas()
         if not varias and self._status_selecionado() == "CANCELADO":
-            messagebox.showinfo("Marcar como pago", "Esta conta está cancelada.", parent=self)
+            perguntas.avisar(self, "Marcar como pago", "Esta conta está cancelada.")
             return
         juntos = (self._ids_selecionados() if varias
                   else self._grupos.get(str(titulo_id), []))
@@ -987,7 +980,7 @@ class Financeiro(ttk.Frame):
         try:
             resultado = services.estornar_titulo(titulo_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Marcar como não pago", str(erro), parent=self)
+            perguntas.avisar(self, "Marcar como não pago", str(erro))
             return
         self._apos()
         self._notificar_estorno(resultado)
@@ -1038,20 +1031,17 @@ class Financeiro(ttk.Frame):
         if not titulo_id:
             return
         if self._status_selecionado() != "QUITADO":
-            messagebox.showinfo("Marcar como não pago",
-                                "Esta conta ainda não está paga. Para ver as pagas, escolha"
-                                " 'Já pagas' (ou 'Todas') no filtro.", parent=self)
+            perguntas.avisar(self, "Marcar como não pago", "Esta conta ainda não está paga. Para ver as pagas, escolha"
+                                " 'Já pagas' (ou 'Todas') no filtro.")
             return
-        if not messagebox.askyesno(
-                "Marcar como não pago",
-                "A conta volta a ficar em aberto, o dinheiro volta para a conta de onde saiu e"
+        if not perguntas.confirmar(self, "Marcar como não pago", "A conta volta a ficar em aberto, o dinheiro volta para a conta de onde saiu e"
                 " o registro criado pelo pagamento é removido. Se foi um pagamento parcial, a"
-                " conta com o que faltou também sai.\n\nConfirma?", parent=self):
+                " conta com o que faltou também sai.\n\nConfirma?"):
             return
         try:
             resultado = services.estornar_titulo(titulo_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Marcar como não pago", str(erro), parent=self)
+            perguntas.avisar(self, "Marcar como não pago", str(erro))
             return
         self._apos()
         self._notificar_estorno(resultado)
@@ -1086,15 +1076,13 @@ class Financeiro(ttk.Frame):
         titulo_id = self._selecionado()
         if not titulo_id:
             return
-        if not messagebox.askyesno(
-                "Cancelar conta",
-                "A conta fica guardada no histórico, mas deixa de ser cobrada nos totais."
-                "\n\nConfirma?", parent=self):
+        if not perguntas.confirmar(self, "Cancelar conta", "A conta fica guardada no histórico, mas deixa de ser cobrada nos totais."
+                "\n\nConfirma?"):
             return
         try:
             services.cancelar_titulo(titulo_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Cancelar conta", str(erro), parent=self)
+            perguntas.avisar(self, "Cancelar conta", str(erro))
             return
         self._apos()
 
@@ -1153,15 +1141,13 @@ class Financeiro(ttk.Frame):
                     f"'{resultado['nome']}' parou de se repetir —"
                     f" {resultado['removidos']} mês(es) saíram da lista.")
                 return
-        elif not messagebox.askyesno(
-                "Apagar conta",
-                "A conta será apagada definitivamente.\n"
-                "Se ela já foi paga, desfaça o pagamento antes.\n\nConfirma?", parent=self):
+        elif not perguntas.confirmar(self, "Apagar conta", "A conta será apagada definitivamente.\n"
+                "Se ela já foi paga, desfaça o pagamento antes.\n\nConfirma?"):
             return
         try:
             services.excluir_titulo(titulo_id)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+            perguntas.avisar(self, "Não é possível apagar", str(erro))
             return
         self._apos()
 
@@ -1785,13 +1771,10 @@ class DialogoTitulo(tk.Toplevel):
 
             # Conta fixa desmarcada: salva este mês e encerra a repetição.
             if self.recorrencia_id and not self.var_fixa.get():
-                if not messagebox.askyesno(
-                        "Deixar de ser conta fixa",
-                        f"'{descricao}' deixa de se repetir depois de"
+                if not perguntas.confirmar(self, "Deixar de ser conta fixa", f"'{descricao}' deixa de se repetir depois de"
                         f" {services.mes_nome(self.competencia)}.\n\n"
                         "Os meses seguintes que ainda não foram pagos serão removidos."
-                        " Os meses já pagos continuam no histórico.\n\nConfirma?",
-                        parent=self):
+                        " Os meses já pagos continuam no histórico.\n\nConfirma?"):
                     return
                 services.salvar_titulo(self.titulo_id, tipo, descricao, self.var_pessoa.get(),
                                        valor, vencimento, conta_id, centro_id, observacao,
@@ -1800,10 +1783,7 @@ class DialogoTitulo(tk.Toplevel):
                 removidos = services.encerrar_recorrencia(self.recorrencia_id,
                                                           ultimo_mes=self.competencia)
                 self.ao_salvar()
-                messagebox.showinfo(
-                    "Conta fixa encerrada",
-                    f"'{descricao}' não se repete mais. {removidos} mês(es) futuro(s) removido(s).",
-                    parent=self.master)
+                perguntas.avisar(self.master, "Conta fixa encerrada", f"'{descricao}' não se repete mais. {removidos} mês(es) futuro(s) removido(s).")
                 self.destroy()
                 return
 
@@ -1816,10 +1796,8 @@ class DialogoTitulo(tk.Toplevel):
                 criados = services.tornar_recorrente(self.titulo_id,
                                                      int(self.var_meses.get() or 0))
                 self.ao_salvar()
-                messagebox.showinfo(
-                    "Agora é conta fixa",
-                    f"'{descricao}' passa a se repetir todo mês e continua até você desmarcar."
-                    f"\n\n{criados} mês(es) seguinte(s) já foram lançados.", parent=self.master)
+                perguntas.avisar(self.master, "Agora é conta fixa", f"'{descricao}' passa a se repetir todo mês e continua até você desmarcar."
+                    f"\n\n{criados} mês(es) seguinte(s) já foram lançados.")
                 self.destroy()
                 return
 
@@ -1840,12 +1818,10 @@ class DialogoTitulo(tk.Toplevel):
                 # Só é reajuste quando o valor mudou. Trocar a conta de desconto
                 # ou a categoria é uma correção de cadastro: salva e pronto.
                 if abs(valor - self.valor_original) > 0.005:
-                    messagebox.showinfo(
-                        "Conta fixa atualizada",
-                        f"O novo valor de {services.moeda(valor)} passa a valer a partir de"
+                    perguntas.avisar(self, "Conta fixa atualizada", f"O novo valor de {services.moeda(valor)} passa a valer a partir de"
                         f" {services.mes_nome(self.competencia)}.\n\n"
                         f"{atingidos} mês(es) em aberto foram atualizados."
-                        " Os meses já pagos continuam com o valor antigo.", parent=self)
+                        " Os meses já pagos continuam com o valor antigo.")
                 self.destroy()
                 return
 
@@ -1873,9 +1849,7 @@ class DialogoTitulo(tk.Toplevel):
                 else:
                     resumo = (f"'{descricao}' passa a ser gerada todo dia {base.day}."
                               "\nEla continua até você desmarcar.")
-                messagebox.showinfo(
-                    "Pronto", f"{resumo}\n\n{criados} mês(es) já foram lançados.",
-                    parent=self.master)
+                perguntas.avisar(self.master, "Pronto", f"{resumo}\n\n{criados} mês(es) já foram lançados.")
                 self.destroy()
                 return
 
@@ -1884,7 +1858,7 @@ class DialogoTitulo(tk.Toplevel):
                                    multa, juros, conta_pagamento_id=pagamento_id,
                                    pagamento_automatico=automatico)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -1978,7 +1952,7 @@ class JanelaContasFixas(tk.Toplevel):
     def _selecionada(self) -> int | None:
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Contas fixas", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Contas fixas", "Escolha antes uma linha da lista.")
             return None
         return int(item)
 
@@ -1995,11 +1969,9 @@ class JanelaContasFixas(tk.Toplevel):
         if rec["ativo"]:
             removidos = services.pausar_recorrencia(rec_id)
             if removidos:
-                messagebox.showinfo(
-                    "Pausada",
-                    f"'{rec['descricao']}' não gera mais meses.\n\n{removidos} mês(es) em"
+                perguntas.avisar(self, "Pausada", f"'{rec['descricao']}' não gera mais meses.\n\n{removidos} mês(es) em"
                     " aberto saíram de Contas a Pagar e Receber, a partir do mês atual."
-                    " O que já foi pago continua no histórico.", parent=self)
+                    " O que já foi pago continua no histórico.")
         else:
             # Reativar limpa um fim já passado: senão ela ficaria ativa sem gerar nada.
             services.reativar_recorrencia(rec_id)
@@ -2013,19 +1985,14 @@ class JanelaContasFixas(tk.Toplevel):
         rec = db.query_one("SELECT * FROM recorrencia WHERE id = ?", (rec_id,))
         ligar = not rec["pagamento_automatico"]
         if ligar and not rec["conta_pagamento_id"]:
-            messagebox.showwarning(
-                "Débito automático",
-                "Defina antes de qual conta o dinheiro sai (botão 'Mudar o valor'):"
-                " sem isso o sistema não tem de onde descontar.", parent=self)
+            perguntas.avisar(self, "Débito automático", "Defina antes de qual conta o dinheiro sai (botão 'Mudar o valor'):"
+                " sem isso o sistema não tem de onde descontar.")
             return
         atingidos = services.aplicar_pagamento_automatico(rec_id, services.mes_atual(), ligar)
         self._apos()
-        messagebox.showinfo(
-            "Débito automático",
-            (f"'{rec['descricao']}' passa a ser descontada sozinha no vencimento."
+        perguntas.avisar(self, "Débito automático", (f"'{rec['descricao']}' passa a ser descontada sozinha no vencimento."
              if ligar else f"'{rec['descricao']}' volta a ser paga por você.")
-            + f"\n\n{atingidos} mês(es) em aberto atualizado(s). Os meses já pagos não mudam.",
-            parent=self)
+            + f"\n\n{atingidos} mês(es) em aberto atualizado(s). Os meses já pagos não mudam.")
 
     def encerrar(self) -> None:
         rec_id = self._selecionada()
@@ -2210,11 +2177,9 @@ class DialogoReajuste(tk.Toplevel):
             if self.var_alcance.get() == "so_este":
                 services.ajustar_valor_do_mes(self.recorrencia_id, competencia, valor)
                 self.ao_salvar()
-                messagebox.showinfo(
-                    "Pronto",
-                    f"{services.mes_nome(competencia).capitalize()} passa a ser"
+                perguntas.avisar(self, "Pronto", f"{services.mes_nome(competencia).capitalize()} passa a ser"
                     f" {services.moeda(valor)}.\n\nOs outros meses continuam em"
-                    f" {services.moeda(self.rec['valor'])}.", parent=self)
+                    f" {services.moeda(self.rec['valor'])}.")
                 self.destroy()
                 return
 
@@ -2234,14 +2199,12 @@ class DialogoReajuste(tk.Toplevel):
             if dia != int(self.rec["dia_vencimento"]):
                 services.ajustar_dia_recorrencia(self.recorrencia_id, dia, competencia)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
-        messagebox.showinfo(
-            "Pronto",
-            f"A partir de {services.mes_nome(competencia)}: {descricao},"
+        perguntas.avisar(self, "Pronto", f"A partir de {services.mes_nome(competencia)}: {descricao},"
             f" {services.moeda(valor)}, todo dia {dia}.\n\n"
-            f"{atingidos} mês(es) em aberto foram atualizados.", parent=self)
+            f"{atingidos} mês(es) em aberto foram atualizados.")
         self.destroy()
 
 
@@ -2313,14 +2276,11 @@ class DialogoEncerrarFixa(tk.Toplevel):
         try:
             removidos = services.encerrar_recorrencia(self.recorrencia_id, ultimo_mes=ultimo)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
-        messagebox.showinfo(
-            "Pronto",
-            f"'{self.rec['descricao']}' vai até {services.mes_nome(ultimo)}.\n\n"
-            f"{removidos} mês(es) seguinte(s) saíram da lista. O histórico continua.",
-            parent=self)
+        perguntas.avisar(self, "Pronto", f"'{self.rec['descricao']}' vai até {services.mes_nome(ultimo)}.\n\n"
+            f"{removidos} mês(es) seguinte(s) saíram da lista. O histórico continua.")
         self.destroy()
 
 
@@ -2412,7 +2372,7 @@ class JanelaEmprestimos(tk.Toplevel):
     def _selecionada(self) -> dict | None:
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Dívidas", "Escolha antes uma dívida da lista.", parent=self)
+            perguntas.avisar(self, "Dívidas", "Escolha antes uma dívida da lista.")
             return None
         conta_id = int(item)
         return next((d for d in services.listar_dividas() if d["conta_id"] == conta_id), None)
@@ -2438,8 +2398,8 @@ class JanelaEmprestimos(tk.Toplevel):
         if not divida:
             return
         if divida["emprestimo_id"] is None:
-            messagebox.showinfo("Parcelas", "Esta dívida não tem um plano de parcelas"
-                                            " cadastrado.", parent=self)
+            perguntas.avisar(self, "Parcelas", "Esta dívida não tem um plano de parcelas"
+                                            " cadastrado.")
             return
         JanelaParcelas(self, divida["emprestimo_id"])
 
@@ -2448,26 +2408,21 @@ class JanelaEmprestimos(tk.Toplevel):
         if not divida:
             return
         if divida["emprestimo_id"]:
-            if not messagebox.askyesno(
-                    "Apagar empréstimo",
-                    "O empréstimo e todas as parcelas em aberto serão apagados.\n\nConfirma?",
-                    parent=self):
+            if not perguntas.confirmar(self, "Apagar empréstimo", "O empréstimo e todas as parcelas em aberto serão apagados.\n\nConfirma?"):
                 return
             try:
                 services.excluir_emprestimo(divida["emprestimo_id"])
             except services.RegraNegocioError as erro:
-                messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+                perguntas.avisar(self, "Não é possível apagar", str(erro))
                 return
         else:
-            if not messagebox.askyesno(
-                    "Apagar dívida",
-                    f"Apagar '{divida['nome']}' e todos os lançamentos dela?\n\n"
-                    "Use isto apenas se a dívida foi registrada por engano.", parent=self):
+            if not perguntas.confirmar(self, "Apagar dívida", f"Apagar '{divida['nome']}' e todos os lançamentos dela?\n\n"
+                    "Use isto apenas se a dívida foi registrada por engano."):
                 return
             try:
                 services.excluir_conta_com_lancamentos(divida["conta_id"])
             except services.RegraNegocioError as erro:
-                messagebox.showwarning("Não é possível apagar", str(erro), parent=self)
+                perguntas.avisar(self, "Não é possível apagar", str(erro))
                 return
         self._apos()
 
@@ -2533,7 +2488,7 @@ class DialogoNovaDivida(tk.Toplevel):
             services.criar_divida(self.var_nome.get(), self.var_credor.get(),
                                   self.cp_valor.get_valor(), self.dt_data.get_iso())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -2716,14 +2671,12 @@ class DialogoPagarDivida(tk.Toplevel):
                 services.pagar_divida(self.divida["conta_id"], valor, conta, data, juros)
                 quitou = False
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         if quitou:
-            messagebox.showinfo(
-                "Dívida quitada",
-                f"'{self.divida['nome']}' foi paga por inteiro e entrou no histórico"
-                " (botão 'Dívidas quitadas').", parent=self.master)
+            perguntas.avisar(self.master, "Dívida quitada", f"'{self.divida['nome']}' foi paga por inteiro e entrou no histórico"
+                " (botão 'Dívidas quitadas').")
         self.destroy()
 
 
@@ -2776,7 +2729,7 @@ class DialogoAcertarDivida(tk.Toplevel):
             services.alterar_valor_divida(self.divida["conta_id"], self.cp_valor.get_valor(),
                                           self.dt_data.get_iso())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         self.destroy()
@@ -2936,23 +2889,17 @@ class DialogoQuitarDivida(tk.Toplevel):
             resto = (round(float(self.divida["saldo"]) - valor, 2)
                      if valor is not None else 0.0)
             if forma == "PAGAMENTO" and resto > 0.005 and not self.var_acordo.get():
-                if not messagebox.askyesno(
-                        "Isto não quita a dívida",
-                        f"Pagando {services.moeda(valor)} ainda ficam"
+                if not perguntas.confirmar(self, "Isto não quita a dívida", f"Pagando {services.moeda(valor)} ainda ficam"
                         f" {services.moeda(resto)} a pagar." + chr(10) * 2 +
                         "Registrar como pagamento parcial? A dívida continua na"
-                        " lista com o que falta.",
-                        " parcial? A dívida continua na lista com o que falta.",
-                        parent=self):
+                        " lista com o que falta."):
                     return
                 services.pagar_divida(self.divida["conta_id"], valor, conta,
                                       self.dt_data.get_iso(),
                                       descricao=f"Pagamento — {self.divida['nome']}")
                 self.ao_salvar()
-                messagebox.showinfo(
-                    "Pagamento registrado",
-                    f"{services.moeda(valor)} pagos. '{self.divida['nome']}' continua"
-                    f" na lista com {services.moeda(resto)}.", parent=self.master)
+                perguntas.avisar(self.master, "Pagamento registrado", f"{services.moeda(valor)} pagos. '{self.divida['nome']}' continua"
+                    f" na lista com {services.moeda(resto)}.")
                 self.destroy()
                 return
             resultado = services.quitar_divida(
@@ -2960,7 +2907,7 @@ class DialogoQuitarDivida(tk.Toplevel):
                 observacao=self.var_obs.get(), valor_pago=valor,
                 aceitar_desconto=self.var_acordo.get())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.ao_salvar()
         detalhe = (f"'{self.divida['nome']}' foi quitada:"
@@ -2970,10 +2917,7 @@ class DialogoQuitarDivida(tk.Toplevel):
                        f" {services.moeda(resultado['pago'])} de"
                        f" {services.moeda(resultado['valor'])} —"
                        f" desconto de {services.moeda(resultado['desconto'])}.")
-        messagebox.showinfo(
-            "Dívida quitada",
-            detalhe + "\n\nEla saiu da lista e está no histórico (botão 'Dívidas quitadas').",
-            parent=self.master)
+        perguntas.avisar(self.master, "Dívida quitada", detalhe + "\n\nEla saiu da lista e está no histórico (botão 'Dívidas quitadas').")
         self.destroy()
 
 
@@ -3152,18 +3096,15 @@ class JanelaDividasQuitadas(tk.Toplevel):
     def reabrir(self) -> None:
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Dívidas quitadas", "Escolha antes uma linha da lista.",
-                                parent=self)
+            perguntas.avisar(self, "Dívidas quitadas", "Escolha antes uma linha da lista.")
             return
-        if not messagebox.askyesno(
-                "Reabrir dívida",
-                "A dívida volta para a lista com o valor que tinha e o registro do"
-                " pagamento é desfeito.\n\nConfirma?", parent=self):
+        if not perguntas.confirmar(self, "Reabrir dívida", "A dívida volta para a lista com o valor que tinha e o registro do"
+                " pagamento é desfeito.\n\nConfirma?"):
             return
         try:
             services.desfazer_quitacao(int(item))
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
             return
         self.recarregar()
         self.ao_mudar()
@@ -3275,11 +3216,11 @@ class DialogoEmprestimo(tk.Toplevel):
                 services.para_float(self.var_juros.get() or "0"), int(self.var_parcelas.get()),
                 primeira[:7], int(primeira[8:10]), self.sel_conta.get_conta_id(), primeira)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
         self.ao_salvar()
-        messagebox.showinfo("Pronto", "Empréstimo criado. As parcelas já estão na tela"
-                                      " Contas a Pagar.", parent=self)
+        perguntas.avisar(self, "Pronto", "Empréstimo criado. As parcelas já estão na tela"
+                                      " Contas a Pagar.")
         self.destroy()
 
 
@@ -3686,7 +3627,7 @@ class DialogoBaixa(tk.Toplevel):
                    f"Data: {services.para_br(data)}",
                    "",
                    "Foi esse valor mesmo?"]
-        return messagebox.askyesno("Confirme o valor", "\n".join(linhas), parent=self)
+        return perguntas.confirmar(self, "Confirme o valor", "\n".join(linhas))
 
     def _oferecer_novo_valor_fixo(self, pago: float) -> None:
         """Conta fixa que mudou de valor: quando faz sentido, oferece propagar.
@@ -3764,16 +3705,13 @@ class DialogoBaixa(tk.Toplevel):
                 saldo_em_aberto=parcial,
                 vencimento_do_saldo=self.dt_saldo.get_iso() if parcial else None)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível concluir", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível concluir", str(erro))
             return
         self.ao_salvar()
         if parcial:
-            messagebox.showinfo(
-                "Pagamento parcial registrado",
-                f"Foram pagos {services.moeda(pago)}.\n\n"
+            perguntas.avisar(self.master, "Pagamento parcial registrado", f"Foram pagos {services.moeda(pago)}.\n\n"
                 f"O que faltou ({services.moeda(falta)}) virou uma nova conta a pagar,"
-                f" com vencimento em {services.para_br(self.dt_saldo.get_iso())}.",
-                parent=self.master)
+                f" com vencimento em {services.para_br(self.dt_saldo.get_iso())}.")
         elif self.titulo["recorrencia_id"]:
             self._oferecer_novo_valor_fixo(pago)
         self.destroy()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from app import db, services
 from app.services import Partida
@@ -31,6 +31,7 @@ class Lancamentos(ttk.Frame):
         self.cabecalho.botao("Registrar", self.novo, "Primario.TButton")
         self.cabecalho.botao("Importar extrato", self.importar)
         self.cabecalho.botao("Corrigir", self.editar)
+        self.cabecalho.botao("Mudar categoria", self.mudar_categoria)
         self.cabecalho.botao("Comprovantes", self.comprovantes)
         self.cabecalho.botao("Apagar", self.excluir, "Perigo.TButton")
         ttk.Separator(self).pack(fill="x")
@@ -205,7 +206,7 @@ class Lancamentos(ttk.Frame):
         """Marca ou desmarca a linha escolhida como já vista no extrato."""
         itens = self.tabela.selecionados()
         if not itens:
-            messagebox.showinfo("Conferir", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Conferir", "Escolha antes uma linha da lista.")
             return
         # Várias linhas: se alguma ainda não foi conferida, marca todas;
         # se todas já foram, desmarca todas.
@@ -214,7 +215,7 @@ class Lancamentos(ttk.Frame):
             for item in itens:
                 services.marcar_conferido(int(item), marcar)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível", str(erro))
         self.recarregar()
 
     def conferir_periodo(self) -> None:
@@ -226,13 +227,10 @@ class Lancamentos(ttk.Frame):
             return
         pendentes = services.resumo_conferencia(desde, ate, conta_id)["pendentes"]
         if not pendentes:
-            messagebox.showinfo("Conferir", "Não há nada pendente neste período.", parent=self)
+            perguntas.avisar(self, "Conferir", "Não há nada pendente neste período.")
             return
-        if not messagebox.askyesno(
-                "Conferir tudo",
-                f"Marcar {pendentes} movimento(s) do período como conferidos?\n\n"
-                "Use isto quando já tiver comparado o período inteiro com o extrato do banco.",
-                parent=self):
+        if not perguntas.confirmar(self, "Conferir tudo", f"Marcar {pendentes} movimento(s) do período como conferidos?\n\n"
+                "Use isto quando já tiver comparado o período inteiro com o extrato do banco."):
             return
         total = services.conferir_periodo(desde, ate, conta_id)
         self.recarregar()
@@ -246,21 +244,54 @@ class Lancamentos(ttk.Frame):
         JanelaImportar(self, self._apos_salvar)
 
     def editar(self) -> None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Corrigir", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Corrigir", "Escolha antes uma linha da lista.")
             return
         DialogoMovimento(self, int(item), self._apos_salvar)
 
     def comprovantes(self) -> None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo(
-                "Comprovantes",
-                "Escolha antes a linha do registro cujo comprovante você quer guardar"
-                " ou consultar.", parent=self)
+            perguntas.avisar(self, "Comprovantes", "Escolha antes a linha do registro cujo comprovante você quer guardar"
+                " ou consultar.")
             return
         JanelaComprovantes(self, int(item), self.recarregar)
+
+    def mudar_categoria(self) -> None:
+        """Reclassifica as linhas selecionadas de uma vez.
+
+        O caso que motivou: os PIX importados caindo em "Despesas Diversas".
+        Filtra-se pela categoria e pelo texto, seleciona-se tudo (Ctrl+A) e
+        manda-se para a categoria certa — e a ferramenta aprende, para a
+        próxima importação já acertar.
+        """
+        itens = self.tabela.selecionados()
+        if not itens:
+            perguntas.avisar(self, "Mudar categoria", "Escolha antes uma ou mais linhas.")
+            return
+        sinais = set()
+        for item in itens:
+            tags = self.tabela.tree.item(item, "tags")
+            if "positivo" in tags:
+                sinais.add("RECEITA")
+            elif "negativo" in tags:
+                sinais.add("DESPESA")
+            else:
+                sinais.add("OUTRO")
+        if "OUTRO" in sinais or len(sinais) != 1:
+            perguntas.avisar(
+                self, "Mudar categoria",
+                "Selecione só gastos ou só recebimentos. Transferências e ajustes não têm"
+                " categoria para trocar.")
+            return
+        DialogoNovaCategoria(self, [int(i) for i in itens], sinais.pop(), self._apos_salvar)
 
     def excluir(self) -> None:
         """Apaga as linhas selecionadas — inclusive as que vieram de um pagamento.
@@ -271,7 +302,7 @@ class Lancamentos(ttk.Frame):
         """
         itens = self.tabela.selecionados()
         if not itens:
-            messagebox.showinfo("Apagar", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Apagar", "Escolha antes uma linha da lista.")
             return
         linhas = [self.tabela.tree.item(i, "values") for i in itens]
         pagamentos = [i for i in itens if services.titulo_do_lancamento(int(i)) is not None]
@@ -410,9 +441,20 @@ class DialogoMovimento(tk.Toplevel):
         ttk.Label(comuns, text="Descrição (o que foi?)",
                   style="CampoSuperficie.TLabel").grid(row=0, column=2, sticky="w")
         self.var_hist = tk.StringVar()
-        ttk.Entry(comuns, textvariable=self.var_hist, width=42).grid(
-            row=1, column=2, sticky="we", padx=(0, 20))
+        # Campo livre com sugestões: as descrições já usadas na categoria
+        # escolhida (a loja, o app). Escrever onde foi fica a um clique.
+        self.cb_hist = ttk.Combobox(comuns, textvariable=self.var_hist, width=40,
+                                    values=[])
+        self.cb_hist.grid(row=1, column=2, sticky="we", padx=(0, 20))
+        ttk.Label(comuns, text="Onde foi: a loja, o app, a pessoa. Vazio, fica o nome"
+                               " da categoria.",
+                  style="DicaSuperficie.TLabel").grid(row=2, column=2, sticky="w")
         comuns.columnconfigure(2, weight=1)
+        for seletor in (self.sel_gasto_cat, self.sel_rec_cat):
+            seletor.bind("<<ComboboxSelected>>", lambda _e: self._sugerir_descricoes(),
+                         add="+")
+        self.notebook.bind("<<NotebookTabChanged>>",
+                           lambda _e: self._sugerir_descricoes(), add="+")
 
         self.cp_valor.ao_mudar(self._atualizar_saldos)
         self.notebook.bind("<<NotebookTabChanged>>",
@@ -629,7 +671,7 @@ class DialogoMovimento(tk.Toplevel):
             if valor <= 0:
                 raise services.RegraNegocioError("O valor deve ser maior que zero.")
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Partida", str(erro), parent=self)
+            perguntas.avisar(self, "Partida", str(erro))
             return
         self.partidas.append({"conta_id": conta_id,
                               "tipo": "D" if self.cb_dc.get() == "Débito" else "C",
@@ -764,6 +806,22 @@ class DialogoMovimento(tk.Toplevel):
             raise services.RegraNegocioError(mensagem)
         return conta_id
 
+    def _categoria_da_aba(self) -> int | None:
+        aba = self.notebook.index(self.notebook.select())
+        seletor = {0: self.sel_gasto_cat, 1: self.sel_rec_cat}.get(aba)
+        if seletor is None:
+            return None
+        try:
+            return seletor.get_conta_id()
+        except services.RegraNegocioError:
+            return None
+
+    def _sugerir_descricoes(self) -> None:
+        """Enche a lista do campo Descrição com o que já se usou nesta categoria."""
+        categoria = self._categoria_da_aba()
+        self.cb_hist.configure(
+            values=services.descricoes_usadas(categoria) if categoria else [])
+
     def _descricao_padrao(self) -> str:
         texto = self.var_hist.get().strip()
         if texto:
@@ -790,9 +848,10 @@ class DialogoMovimento(tk.Toplevel):
                 centro_custo_id=self.centro_atual,
             )
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Falta uma informação", str(erro), parent=self)
+            perguntas.avisar(self, "Falta uma informação", str(erro))
             return
 
+        sem_descricao = not self.var_hist.get().strip() and self._categoria_da_aba()
         self.ao_salvar()
         # Ao cadastrar, a janela fica aberta para o próximo registro: só fecha
         # quando o usuário manda fechar. Em correção, salvar encerra a edição.
@@ -801,8 +860,12 @@ class DialogoMovimento(tk.Toplevel):
             self.var_hist.set("")
             self.partidas.clear()
             self._render_partidas()
-            self.lbl_aviso.configure(text="Registro salvo. Pode lançar o próximo.",
-                                     foreground=CORES["sucesso"])
+            self._sugerir_descricoes()
+            self.lbl_aviso.configure(
+                text=("Registro salvo sem descrição: na lista ele aparece só com o nome da"
+                      " categoria. Dica: escreva onde foi no campo Descrição."
+                      if sem_descricao else "Registro salvo. Pode lançar o próximo."),
+                foreground=CORES["alerta"] if sem_descricao else CORES["sucesso"])
             self.cp_valor.focus_set()
             return
         self.destroy()
@@ -894,39 +957,104 @@ class JanelaComprovantes(tk.Toplevel):
         if self.ao_mudar:
             self.ao_mudar()
         if erros:
-            messagebox.showwarning("Alguns arquivos não entraram",
-                                   "\n\n".join(erros), parent=self)
+            perguntas.avisar(self, "Alguns arquivos não entraram", "\n\n".join(erros))
         elif anexados:
-            messagebox.showinfo("Pronto", f"{anexados} comprovante(s) anexado(s).",
-                                parent=self)
+            perguntas.avisar(self, "Pronto", f"{anexados} comprovante(s) anexado(s).")
 
     def abrir(self) -> None:
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Abrir", "Escolha antes um arquivo da lista.", parent=self)
+            perguntas.avisar(self, "Abrir", "Escolha antes um arquivo da lista.")
             return
         try:
             caminho = services.caminho_do_anexo(int(item))
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível abrir", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível abrir", str(erro))
             return
         try:
             os.startfile(str(caminho))          # abre no programa padrão do Windows
         except OSError as erro:
-            messagebox.showwarning("Não foi possível abrir", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível abrir", str(erro))
 
     def remover(self) -> None:
         item = self.tabela.selecionado()
         if not item:
-            messagebox.showinfo("Remover", "Escolha antes um arquivo da lista.", parent=self)
+            perguntas.avisar(self, "Remover", "Escolha antes um arquivo da lista.")
             return
         nome = self.tabela.tree.set(item, "nome")
-        if not messagebox.askyesno(
-                "Remover comprovante",
-                f"Remover '{nome}'?\n\nO arquivo sai da pasta de comprovantes e não dá"
-                " para desfazer.", parent=self):
+        if not perguntas.confirmar(self, "Remover comprovante", f"Remover '{nome}'?\n\nO arquivo sai da pasta de comprovantes e não dá"
+                " para desfazer."):
             return
         services.remover_anexo(int(item))
         self.recarregar()
         if self.ao_mudar:
             self.ao_mudar()
+
+
+# --------------------------------------------------------------------------- #
+class DialogoNovaCategoria(tk.Toplevel):
+    """Escolhe a categoria nova para um ou vários registros."""
+
+    def __init__(self, master, lancamentos: list[int], tipo: str, ao_salvar):
+        super().__init__(master)
+        self.transient(master.winfo_toplevel())
+        self.lancamentos = lancamentos
+        self.ao_salvar = ao_salvar
+        self.title("Mudar categoria")
+        self.configure(bg=CORES["fundo"])
+        self.resizable(False, False)
+
+        corpo = ttk.Frame(self, padding=20)
+        corpo.pack(fill="both", expand=True)
+        quantos = len(lancamentos)
+        ttk.Label(corpo, style="Secao.TLabel",
+                  text="1 registro selecionado" if quantos == 1
+                  else f"{quantos} registros selecionados").pack(anchor="w")
+        ttk.Label(corpo, style="Dica.TLabel",
+                  text="Só a categoria muda: data, valor, conta e descrição ficam como"
+                       " estão.").pack(anchor="w", pady=(2, 14))
+
+        ttk.Label(corpo, text="Nova categoria", style="Campo.TLabel").pack(anchor="w")
+        self.sel_categoria = SeletorConta(corpo, tipos=(tipo,), width=46)
+        self.sel_categoria.pack(anchor="w", pady=(4, 12))
+
+        self.var_lembrar = tk.BooleanVar(value=True)
+        ttk.Checkbutton(corpo, variable=self.var_lembrar,
+                        text="Lembrar para as próximas importações de extrato").pack(
+            anchor="w")
+
+        botoes = ttk.Frame(corpo)
+        botoes.pack(fill="x", pady=(16, 0))
+        ttk.Button(botoes, text="Mudar", style="Primario.TButton",
+                   command=self.salvar).pack(side="right")
+        ttk.Button(botoes, text="Cancelar", command=self.destroy).pack(side="right", padx=8)
+
+        centralizar(self, 540, 300)
+        self.grab_set()
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def salvar(self) -> None:
+        try:
+            categoria = self.sel_categoria.get_conta_id()
+        except services.RegraNegocioError as erro:
+            perguntas.avisar(self, "Mudar categoria", str(erro))
+            return
+        if categoria is None:
+            perguntas.avisar(self, "Mudar categoria", "Escolha a categoria nova.")
+            return
+        mudados, recusados = 0, []
+        for lancamento_id in self.lancamentos:
+            try:
+                if services.mudar_categoria(lancamento_id, categoria,
+                                            aprender=self.var_lembrar.get()):
+                    mudados += 1
+            except services.RegraNegocioError as erro:
+                recusados.append(f"• registro {lancamento_id}: {erro}")
+        master = self.master
+        self.destroy()
+        self.ao_salvar()
+        if recusados:
+            perguntas.avisar(master, "Mudar categoria", "\n".join(recusados[:8]),
+                             destaque=f"{mudados} mudado(s); {len(recusados)} não.")
+        elif hasattr(master, "app"):
+            master.app.notificar(f"{mudados} registro(s) mudaram de categoria.")

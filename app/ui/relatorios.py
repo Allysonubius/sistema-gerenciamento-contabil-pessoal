@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import csv
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from app import services
+from app.ui import perguntas
 from app.config import EXPORT_DIR, ensure_dirs
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import (AutoConsulta, BarraFiltro, Cabecalho, ListaLateral, SeletorConta,
@@ -697,7 +698,7 @@ class Relatorios(ttk.Frame):
                        self.tab_previsao]
             tabela = tabelas[indice]
             if tabela is None:
-                messagebox.showinfo("Exportar", "Gere o relatório antes de salvar.", parent=self)
+                perguntas.avisar(self, "Exportar", "Gere o relatório antes de salvar.")
                 return
             caminho = filedialog.asksaveasfilename(
                 parent=self, initialdir=EXPORT_DIR, initialfile=f"{nome}.csv",
@@ -711,6 +712,6 @@ class Relatorios(ttk.Frame):
                     escritor.writerow(tabela.tree.item(item, "values"))
 
         self.app.notificar("Relatório salvo em arquivo.")
-        messagebox.showinfo("Pronto", f"Arquivo salvo em:\n{caminho}\n\n"
-                                      "Ele pode ser aberto no Excel.", parent=self)
+        perguntas.avisar(self, "Pronto", f"Arquivo salvo em:\n{caminho}\n\n"
+                                      "Ele pode ser aberto no Excel.")
 

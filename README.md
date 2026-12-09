@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 820 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 842 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -414,6 +414,19 @@ também.
 A conferência se repete a cada abertura **e a cada virada de dia**: o programa passa
 dias na bandeja, e conferir só na abertura seria conferir uma vez na vida.
 
+### O arquivo baixado é conferido
+
+O GitHub informa o **SHA-256** de cada arquivo publicado. O executável baixado é conferido
+com ele antes de virar o programa: não batendo — download corrompido ou arquivo trocado no
+caminho —, ele é apagado e nada é instalado. Release sem essa informação não é instalada
+automaticamente: um executável que não dá para conferir é justamente o que se quer evitar.
+
+### Testes no GitHub
+
+A cada push, o GitHub Actions roda a suíte inteira no Windows
+(`.github/workflows/testes.yml`). Um teste quebrado aparece no repositório antes de virar
+release, e não só no computador de quem compilou.
+
 ### Atualizar não é opcional
 
 Não há *agora não*, *dispensar* nem *não avisar desta versão*: da janela só se sai
@@ -554,10 +567,35 @@ As ações valem para todas as selecionadas:
   lista com todas marcadas (desmarque as que não vai pagar) e depois uma janela por conta. As
   já pagas ficam fora do *Apagar*: o pagamento precisa ser desfeito antes. Apagar várias
   contas fixas apaga só os meses selecionados; a repetição continua.
-- **Entradas e saídas**: *Apagar* e *Conferido* em lote.
+- **Entradas e saídas**: *Apagar*, *Conferido* e *Mudar categoria* em lote.
+- **Compras do cartão**: *Remover* várias de uma vez (a parcelada sai inteira, uma vez só).
+- **Compras parceladas**: *Cancelar parcelas futuras* de várias compras.
+- **Objetivos**: *Apagar* vários.
+- **Grupos**: *Ativar/desativar* e *Apagar* vários.
+- **Importar extrato**: *Mudar categoria* e *Incluir / deixar de fora* para todas as
+  linhas selecionadas — o extrato inteiro de PIX numa categoria, de uma vez.
 
 O que a regra recusa (uma conta já paga, um registro gerado por outro lugar) é listado ao
 fim, com o motivo; o resto é feito.
+
+Ações que só fazem sentido numa linha (*Corrigir*, *Extrato*, *Mudar as parcelas*…)
+**avisam** quando há várias selecionadas, em vez de agir em silêncio só sobre a primeira.
+
+### Mudar categoria em lote
+
+Em Entradas e Saídas, **Mudar categoria** troca a categoria das linhas selecionadas e
+mantém o resto — data, valor, conta, descrição. É o caminho para tirar de *Despesas
+Diversas* o que a importação não soube classificar: filtre pela categoria e pelo texto
+("PIX", por exemplo), **Ctrl + A**, *Mudar categoria*. Com *Lembrar para as próximas
+importações* marcado, a ferramenta aprende e o próximo extrato já vem certo. Gasto não
+vira recebimento por aqui: isso mudaria o sentido do dinheiro, não a classificação.
+
+### A descrição diz onde foi
+
+Registrar um gasto sem descrição grava o nome da categoria no lugar — e a lista fica com
+"Supermercado — Supermercado", sem dizer onde. O campo **Descrição** agora sugere as
+descrições já usadas naquela categoria (a loja, o app, a pessoa), da mais usada à menos,
+e, se o registro for salvo vazio, a janela avisa e lembra de escrever onde foi.
 
 ### Apagar o que foi registrado errado
 
@@ -690,6 +728,20 @@ Agora a regra é assimétrica, porque a vida é:
 
 As caixas do sistema saíram desse caminho: são janelas da própria ferramenta, com a
 opção segura em primeiro lugar e cada escolha dizendo o que faz.
+
+Mas **três meses seguidos** entrando diferente do previsto — do mesmo lado, e parecidos
+entre si — já não é desconto: é o salário novo, e o orçamento, a sobra e a renda de
+referência estão sendo calculados sobre um número que não entra mais. Em **Salários e
+Rendas**, uma tarja mostra os três valores e oferece **Usar** o valor do meio (a
+mediana) dali em diante; os meses já recebidos não mudam. *Não, o previsto está certo*
+cala a sugestão até os valores mudarem.
+
+## Caixas da ferramenta, não do Windows
+
+Toda pergunta e todo aviso usam as janelas da própria ferramenta: mesmo visual, texto
+longo com folga, no meio da tela. Nas perguntas de sim ou não, o **Não** vem escolhido —
+Enter ou Esc respondem não, e para dizer sim é preciso clicar. Um Enter distraído não
+apaga, não fecha e não cancela nada.
 
 ## Fechamento de competência
 

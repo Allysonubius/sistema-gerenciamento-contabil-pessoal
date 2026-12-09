@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from app import importacao, services
+from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import SeletorCentro, SeletorConta, Tabela, centralizar
 
@@ -102,7 +103,7 @@ class JanelaImportar(tk.Toplevel):
         try:
             self.itens = importacao.preparar(caminho)
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível ler", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível ler", str(erro))
             return
         self.lbl_arquivo.configure(text=Path(caminho).name)
         self._render()
@@ -129,32 +130,46 @@ class JanelaImportar(tk.Toplevel):
             text=f"{marcados} de {len(self.itens)} serão importados")
 
     def _selecionado(self) -> int | None:
+        if len(self.tabela.selecionados()) > 1:
+            self.tabela.unica(self)
+            return None
         item = self.tabela.selecionado()
         if item is None:
-            messagebox.showinfo("Importar", "Escolha antes uma linha da lista.", parent=self)
+            perguntas.avisar(self, "Importar", "Escolha antes uma linha da lista.")
             return None
         return int(item)
 
+    def _escolhidos(self) -> list:
+        """Os itens do extrato das linhas selecionadas (uma ou várias)."""
+        selecionadas = self.tabela.selecionados()
+        if not selecionadas:
+            perguntas.avisar(self, "Importar", "Escolha antes uma linha da lista.")
+            return []
+        return [self.itens[int(i)] for i in selecionadas]
+
     def alternar(self) -> None:
-        indice = self._selecionado()
-        if indice is None:
+        itens = self._escolhidos()
+        livres = [i for i in itens if not i.ja_importado]
+        if not livres:
+            if itens:
+                perguntas.avisar(self, "Importar", "Este lançamento já existe no sistema."
+                                 if len(itens) == 1 else
+                                 "Os selecionados já existem no sistema.")
             return
-        item = self.itens[indice]
-        if item.ja_importado:
-            messagebox.showinfo("Importar", "Este lançamento já existe no sistema.", parent=self)
-            return
-        item.importar = not item.importar
+        # Com vários, todos ficam iguais: se algum estava de fora, todos entram.
+        incluir = not all(i.importar for i in livres)
+        for item in livres:
+            item.importar = incluir
         self._render()
 
     def mudar_categoria(self) -> None:
-        indice = self._selecionado()
-        if indice is None:
-            return
-        DialogoCategoria(self, self.itens[indice], self._render)
+        itens = self._escolhidos()
+        if itens:
+            DialogoCategoria(self, itens, self._render)
 
     def importar(self) -> None:
         if not self.itens:
-            messagebox.showinfo("Importar", "Escolha um arquivo primeiro.", parent=self)
+            perguntas.avisar(self, "Importar", "Escolha um arquivo primeiro.")
             return
         try:
             conta_id = self.sel_conta.get_conta_id()
@@ -164,40 +179,57 @@ class JanelaImportar(tk.Toplevel):
             resultado = importacao.importar(self.itens, conta_id,
                                             self.sel_centro.get_centro_id())
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Não foi possível importar", str(erro), parent=self)
+            perguntas.avisar(self, "Não foi possível importar", str(erro))
             return
         self.ao_importar()
-        messagebox.showinfo(
-            "Pronto",
-            f"{resultado['criados']} lançamento(s) importados."
+        perguntas.avisar(self, "Pronto", f"{resultado['criados']} lançamento(s) importados."
             + (f"\n{resultado['ignorados']} ficaram de fora (já existiam ou sem categoria)."
-               if resultado["ignorados"] else ""), parent=self)
+               if resultado["ignorados"] else ""))
         self.destroy()
 
 
 class DialogoCategoria(tk.Toplevel):
-    """Escolhe a categoria de um item do extrato."""
+    """Escolhe a categoria de um ou de vários itens do extrato."""
 
-    def __init__(self, master, item: importacao.ItemExtrato, ao_salvar):
+    def __init__(self, master, itens, ao_salvar):
         super().__init__(master)
         self.transient(master)
-        self.item = item
+        if not isinstance(itens, (list, tuple)):
+            itens = [itens]
+        self.itens = list(itens)
+        self.item = self.itens[0]
+        item = self.item
         self.ao_salvar = ao_salvar
-        self.title("Categoria do lançamento")
+        self.title("Categoria do lançamento" if len(self.itens) == 1
+                   else "Categoria dos lançamentos")
         self.configure(bg=CORES["fundo"])
         self.resizable(False, False)
 
         corpo = ttk.Frame(self, padding=20)
         corpo.pack(fill="both", expand=True)
 
-        ttk.Label(corpo, text=item.descricao[:60], style="Secao.TLabel").pack(anchor="w")
-        ttk.Label(corpo, text=f"{services.para_br(item.data)}   ·   "
-                              f"{'entrada' if item.valor > 0 else 'saída'} de"
-                              f" {services.moeda(abs(item.valor))}",
-                  style="Dica.TLabel").pack(anchor="w", pady=(2, 14))
+        if len(self.itens) == 1:
+            ttk.Label(corpo, text=item.descricao[:60], style="Secao.TLabel").pack(anchor="w")
+            ttk.Label(corpo, text=f"{services.para_br(item.data)}   ·   "
+                                  f"{'entrada' if item.valor > 0 else 'saída'} de"
+                                  f" {services.moeda(abs(item.valor))}",
+                      style="Dica.TLabel").pack(anchor="w", pady=(2, 14))
+        else:
+            soma = round(sum(i.valor for i in self.itens), 2)
+            ttk.Label(corpo, text=f"{len(self.itens)} lançamentos selecionados",
+                      style="Secao.TLabel").pack(anchor="w")
+            ttk.Label(corpo, text=f"Somam {services.moeda(soma)}. Todos recebem a mesma"
+                                  " categoria.",
+                      style="Dica.TLabel").pack(anchor="w", pady=(2, 14))
 
         ttk.Label(corpo, text="Vai entrar como", style="Campo.TLabel").pack(anchor="w")
-        tipos = ("RECEITA",) if item.valor > 0 else ("DESPESA",)
+        entradas = {i.valor > 0 for i in self.itens}
+        if entradas == {True}:
+            tipos = ("RECEITA",)
+        elif entradas == {False}:
+            tipos = ("DESPESA",)
+        else:
+            tipos = ("RECEITA", "DESPESA")
         self.sel_conta = SeletorConta(corpo, tipos=tipos, width=46)
         self.sel_conta.set_conta_id(item.categoria_id)
         self.sel_conta.pack(anchor="w", pady=(4, 12))
@@ -220,18 +252,20 @@ class DialogoCategoria(tk.Toplevel):
         try:
             conta_id = self.sel_conta.get_conta_id()
         except services.RegraNegocioError as erro:
-            messagebox.showwarning("Categoria", str(erro), parent=self)
+            perguntas.avisar(self, "Categoria", str(erro))
             return
         if conta_id is None:
-            messagebox.showwarning("Categoria", "Escolha uma categoria.", parent=self)
+            perguntas.avisar(self, "Categoria", "Escolha uma categoria.")
             return
-        self.item.categoria_id = conta_id
         conta = services.obter_conta(conta_id)
-        self.item.categoria_nome = conta["nome"]
-        self.item.origem_sugestao = "você escolheu"
-        self.item.importar = True
-        if self.var_lembrar.get():
-            importacao.aprender_categoria(self.item.descricao, conta_id)
+        for item in self.itens:
+            item.categoria_id = conta_id
+            item.categoria_nome = conta["nome"]
+            item.origem_sugestao = "você escolheu"
+            if not item.ja_importado:
+                item.importar = True
+            if self.var_lembrar.get():
+                importacao.aprender_categoria(item.descricao, conta_id)
         self.ao_salvar()
         self.destroy()
 
