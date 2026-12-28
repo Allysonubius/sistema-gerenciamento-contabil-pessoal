@@ -297,3 +297,144 @@ def longo_prazo() -> dict:
             "taxa": taxa, "investido": investido, "necessario": necessario,
             "no_ritmo_atual": no_ritmo,
             "chega": no_ritmo >= meta}
+
+
+# --------------------------------------------------------------------------- #
+# Tipos de investimento e a simulação com base no que se ganha
+# --------------------------------------------------------------------------- #
+# Informação geral sobre cada tipo — o que é, como sai, para que costuma
+# servir. Não é recomendação: cada linha diz também o cuidado que o tipo pede.
+CATEGORIAS = {
+    "tesouro_selic": {
+        "nome": "Tesouro Selic", "protecao": "Governo Federal",
+        "ir": "Sim (regressivo)", "liquidez": "Diária (D+0/D+1)", "rapido": True,
+        "ideal": "Reserva de emergência",
+        "por_que": "Acompanha a Selic, quase não oscila e pode ser resgatado em 1 dia útil"
+                   " sem perder o que rendeu — por isso costuma ser usado para o dinheiro"
+                   " que pode ser preciso a qualquer hora.",
+        "cuidado": "Tem IR (maior nos primeiros 6 meses) e custódia da B3 sobre o saldo.",
+    },
+    "cdb": {
+        "nome": "CDB (% do CDI)", "protecao": "FGC (até R$ 250 mil)",
+        "ir": "Sim (regressivo)", "liquidez": "Diária ou no vencimento", "rapido": True,
+        "ideal": "Reserva ou médio prazo",
+        "por_que": "Rende perto do CDI e, com liquidez diária, serve de reserva; os de"
+                   " prazo fixo costumam pagar mais em troca de deixar o dinheiro parado.",
+        "cuidado": "Confira se é de liquidez diária ou só no vencimento, e o % do CDI.",
+    },
+    "lci_lca": {
+        "nome": "LCI / LCA", "protecao": "FGC (até R$ 250 mil)",
+        "ir": "Isento", "liquidez": "Após carência / vencimento", "rapido": False,
+        "ideal": "Médio e longo prazo",
+        "por_que": "Sem IR: um % do CDI menor que o do CDB pode render o mesmo ou mais no"
+                   " fim. Bom para dinheiro que pode ficar o prazo inteiro.",
+        "cuidado": "Tem carência: antes dela o dinheiro não sai.",
+    },
+    "tesouro_ipca": {
+        "nome": "Tesouro IPCA+", "protecao": "Governo Federal",
+        "ir": "Sim (regressivo)", "liquidez": "No vencimento (melhor)", "rapido": False,
+        "ideal": "Longo prazo / aposentadoria",
+        "por_que": "Paga a inflação mais uma taxa fixa: protege o poder de compra por anos."
+                   " Levado até o vencimento, rende exatamente a taxa contratada.",
+        "cuidado": "Vendido antes do vencimento, o preço varia — pode dar perda ou ganho.",
+    },
+    "poupanca": {
+        "nome": "Poupança", "protecao": "FGC (até R$ 250 mil)",
+        "ir": "Isento", "liquidez": "Diária (aniversário)", "rapido": True,
+        "ideal": "Valores pequenos / curto prazo",
+        "por_que": "Simples, isenta e de saque a qualquer hora — prática para quantias"
+                   " pequenas e de curto prazo.",
+        "cuidado": "Rende menos que as outras com a Selic alta; tirar antes do aniversário"
+                   " perde o rendimento do mês.",
+    },
+}
+
+
+def _titulo_para_o_prazo(titulos: list[dict], tipo: str, fim: str) -> dict | None:
+    candidatos = [t for t in titulos if t["tipo"] == tipo]
+    if not candidatos:
+        return None
+    depois = [t for t in candidatos if t["vencimento"] >= fim]
+    return (min(depois, key=lambda t: t["vencimento"]) if depois
+            else max(candidatos, key=lambda t: t["vencimento"]))
+
+
+def taxas_das_categorias(dados_mercado: dict, meses: int, cdb_pct_cdi: float = 100.0,
+                         lci_pct_cdi: float = 90.0, hoje: str | None = None) -> dict:
+    """A taxa bruta estimada ao ano de cada tipo, com as taxas do dia."""
+    hoje = hoje or date.today().isoformat()
+    indices = dados_mercado["indices"]
+    titulos = dados_mercado["tesouro"]["titulos"]
+    fim = services.somar_meses(date.fromisoformat(hoje), meses).isoformat()
+    selic = _titulo_para_o_prazo(titulos, "Tesouro Selic", fim)
+    ipca = _titulo_para_o_prazo(titulos, "Tesouro IPCA+", fim)
+    taxas = {
+        "tesouro_selic": (_taxa_bruta(selic, indices) if selic else indices["selic"]),
+        "cdb": indices["cdi"] * cdb_pct_cdi / 100,
+        "lci_lca": indices["cdi"] * lci_pct_cdi / 100,
+        "tesouro_ipca": (_taxa_bruta(ipca, indices) if ipca
+                         else indices["ipca_12m"] + 6.0),
+        "poupanca": _poupanca_anual(indices["selic"]),
+    }
+    detalhes = {
+        "tesouro_selic": (_descricao_taxa(selic, indices) if selic else "Selic"),
+        "cdb": f"{cdb_pct_cdi:g}% do CDI",
+        "lci_lca": f"{lci_pct_cdi:g}% do CDI, sem IR",
+        "tesouro_ipca": (f"{_descricao_taxa(ipca, indices)} · vence"
+                         f" {ipca['vencimento'][:4]}" if ipca else "IPCA + taxa"),
+        "poupanca": "regra da poupança (sem TR)",
+    }
+    return {"taxas": {k: round(v, 2) for k, v in taxas.items()}, "detalhes": detalhes}
+
+
+def simular_distribuicao(dados_mercado: dict, aporte_mensal: float, meses: int,
+                         distribuicao: dict[str, float], cdb_pct_cdi: float = 100.0,
+                         lci_pct_cdi: float = 90.0, hoje: str | None = None) -> dict:
+    """O aporte dividido entre os tipos, e onde cada parte chega no prazo.
+
+    ``distribuicao`` é o % de cada tipo (soma 100). O resultado separa o que
+    pode sair rápido (liquidez diária) do que fica para o prazo (carência ou
+    vencimento) — é essa a pergunta "quanto eu consigo tirar se precisar".
+    """
+    total_pct = round(sum(distribuicao.values()), 2)
+    if abs(total_pct - 100) > 0.01:
+        raise services.RegraNegocioError(
+            f"A distribuição precisa somar 100% (está em {total_pct:g}%).")
+    if any(v < 0 for v in distribuicao.values()):
+        raise services.RegraNegocioError("Nenhuma parte pode ser negativa.")
+    taxas = taxas_das_categorias(dados_mercado, meses, cdb_pct_cdi, lci_pct_cdi, hoje)
+    inflacao = dados_mercado["indices"].get("ipca_12m", 0.0)
+    linhas = []
+    for chave, info in CATEGORIAS.items():
+        pct = float(distribuicao.get(chave, 0.0))
+        aporte = round(aporte_mensal * pct / 100, 2)
+        isento = info["ir"] == "Isento"
+        custodia = CUSTODIA_TESOURO_PCT if chave.startswith("tesouro") else 0.0
+        resultado = (simular(aporte, meses, taxas["taxas"][chave],
+                             "isento" if isento else "regressivo", custodia, 0.0, inflacao)
+                     if aporte > 0 else
+                     {"aportado": 0.0, "liquido": 0.0, "imposto": 0.0, "liquido_hoje": 0.0,
+                      "ganho_liquido": 0.0})
+        linhas.append({"chave": chave, "nome": info["nome"], "pct": pct, "aporte": aporte,
+                       "taxa": taxas["taxas"][chave], "como_rende": taxas["detalhes"][chave],
+                       "liquidez": info["liquidez"], "rapido": info["rapido"], **resultado})
+    rapido = round(sum(l["liquido"] for l in linhas if l["rapido"]), 2)
+    prazo = round(sum(l["liquido"] for l in linhas if not l["rapido"]), 2)
+    total = round(rapido + prazo, 2)
+    return {
+        "linhas": linhas,
+        "aportado": round(sum(l["aportado"] for l in linhas), 2),
+        "liquido": total,
+        "ganho": round(total - sum(l["aportado"] for l in linhas), 2),
+        "liquido_hoje": round(sum(l["liquido_hoje"] for l in linhas), 2),
+        "pode_tirar_rapido": rapido,
+        "fica_para_o_prazo": prazo,
+        "pct_rapido": round(rapido / total * 100, 1) if total > 0 else 0.0,
+    }
+
+
+def renda_para_investir(competencia: str | None = None) -> dict:
+    """Quanto entra por mês (renda de referência) e a fatia para investir."""
+    renda = float(services.renda_de_referencia(competencia).get("usada") or 0.0)
+    pct = float(services.percentual_de_poupanca())
+    return {"renda": round(renda, 2), "pct": pct, "aporte": round(renda * pct / 100, 2)}

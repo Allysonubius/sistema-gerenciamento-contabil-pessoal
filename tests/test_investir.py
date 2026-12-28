@@ -365,3 +365,59 @@ def test_tela_busca_em_segundo_plano_e_mostra(sistema, contas, rede, raiz_tk, mo
         assert "consultadas em" in tela.lbl_status.cget("text")
     finally:
         tela.destroy()
+
+
+# --------------------------------------------------------------------------- #
+# Tipos de investimento e a simulação com base no que se ganha
+# --------------------------------------------------------------------------- #
+def test_cada_tipo_explica_liquidez_e_cuidado():
+    for chave, info in planejamento.CATEGORIAS.items():
+        for campo in ("nome", "protecao", "ir", "liquidez", "ideal", "por_que", "cuidado"):
+            assert info[campo], (chave, campo)
+    assert planejamento.CATEGORIAS["tesouro_selic"]["rapido"]
+    assert not planejamento.CATEGORIAS["tesouro_ipca"]["rapido"]
+    assert planejamento.CATEGORIAS["lci_lca"]["ir"] == "Isento"
+
+
+def test_distribuicao_precisa_somar_100():
+    with pytest.raises(planejamento.services.RegraNegocioError, match="100%"):
+        planejamento.simular_distribuicao(dados_mercado(), 1000.0, 60,
+                                          {"tesouro_selic": 50, "cdb": 30})
+
+
+def test_separa_o_que_sai_rapido_do_que_fica_no_prazo():
+    r = planejamento.simular_distribuicao(
+        dados_mercado(), 1000.0, 60,
+        {"tesouro_selic": 40, "cdb": 0, "lci_lca": 30, "tesouro_ipca": 30, "poupanca": 0},
+        hoje="2026-12-28")
+    rapido = sum(l["liquido"] for l in r["linhas"] if l["chave"] == "tesouro_selic")
+    assert r["pode_tirar_rapido"] == pytest.approx(rapido, abs=0.01)
+    assert r["fica_para_o_prazo"] > 0
+    assert r["aportado"] == pytest.approx(60000.0)
+    assert r["liquido"] == pytest.approx(r["pode_tirar_rapido"] + r["fica_para_o_prazo"])
+    zerado = next(l for l in r["linhas"] if l["chave"] == "cdb")
+    assert zerado["aporte"] == 0 and zerado["liquido"] == 0
+
+
+def test_ipca_mais_usa_o_titulo_que_vence_perto_do_prazo():
+    taxas = planejamento.taxas_das_categorias(dados_mercado(), 96, hoje="2026-12-28")
+    assert "2035" in taxas["detalhes"]["tesouro_ipca"]
+
+
+def test_aba_simula_com_a_renda(sistema, contas, rede, raiz_tk, monkeypatch):
+    mercado.consultar()
+    modulo = importlib.reload(importlib.import_module("app.ui.investir"))
+    monkeypatch.setattr(modulo.planejamento, "renda_para_investir",
+                        lambda *_a: {"renda": 3000.0, "pct": 10.0, "aporte": 300.0})
+    tela = modulo.Investir(raiz_tk, AppFalso())
+    try:
+        tela.var_pct_investir.set("10")
+        tela.var_anos_tipos.set("2")
+        tela.simular_tipos()
+        assert len(tela.tab_dist.tree.get_children()) == 5
+        assert "300,00 por mês" in tela.lbl_renda.cget("text")
+        assert "Pode tirar rápido" in tela.lbl_dist.cget("text")
+        from app import db
+        assert db.get_config("plano_pct_investir") == "10", "a escolha fica guardada"
+    finally:
+        tela.destroy()

@@ -71,7 +71,7 @@ quebrar: regra de negócio com defeito não chega ao executável.
 python -m pytest -q
 ```
 
-São 887 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
+São 892 testes sobre as regras que não podem quebrar: partidas dobradas, saldos, contas a
 pagar, contas fixas, cartões, faturas, dívidas, previsão, orçamento, conferência, backup,
 fechamento de competência e o lembrete dele, trilha de alterações, comprovantes, fluxo de
 caixa, poupança, a virada do mês, a senha de abertura, a instalação e a atualização dentro
@@ -768,6 +768,13 @@ As abas:
 
 - **Mercado hoje** — Selic, CDI, IPCA e os títulos à venda, com a taxa de compra e uma
   estimativa ao ano (Selic e IPCA de hoje mantidos).
+- **Tipos e simulação** — Tesouro Selic, CDB, LCI/LCA, Tesouro IPCA+ e poupança lado a
+  lado (proteção, IR, liquidez, para que costuma servir), cada um com o porquê de
+  considerá-lo e o cuidado que pede. Embaixo, a simulação **com base no que você ganha**:
+  a renda de referência vezes o % que você quer investir vira o aporte do mês; você
+  distribui esse aporte entre os tipos (começa igual entre todos — quem escolhe é você) e
+  vê quanto cada parte vira no prazo, já sem IR, e o principal: **quanto daria para tirar
+  rápido** (liquidez diária) **e quanto fica para o prazo** (carência ou vencimento).
 - **Comparar no seu prazo** — para o aporte, o prazo e o valor inicial que você digitar,
   quanto cada opção deixa líquido: os títulos do Tesouro (por tipo, o que vence mais
   perto do fim do prazo), CDB e LCI/LCA no % do CDI que você informar, e a poupança. O IR

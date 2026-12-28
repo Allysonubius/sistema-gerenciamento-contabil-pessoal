@@ -11,7 +11,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-from app import mercado, planejamento, services
+from app import db, mercado, planejamento, services
 from app.ui import perguntas
 from app.ui.theme import CORES, FONTE
 from app.ui.widgets import Cabecalho, Cartao, CampoValor, Tabela
@@ -49,6 +49,7 @@ class Investir(ttk.Frame):
         self.abas = ttk.Notebook(corpo)
         self.abas.pack(fill="both", expand=True)
         self.abas.add(self._aba_mercado(), text="  Mercado hoje  ")
+        self.abas.add(self._aba_tipos(), text="  Tipos e simulação  ")
         self.abas.add(self._aba_comparar(), text="  Comparar no seu prazo  ")
         self.abas.add(self._aba_mes(), text="  Este mês  ")
         self.abas.add(self._aba_longo(), text="  Longo prazo  ")
@@ -151,6 +152,136 @@ class Investir(ttk.Frame):
         self.quadro_conferencia.pack(anchor="w", pady=(12, 0))
         return aba
 
+    def _aba_tipos(self) -> ttk.Frame:
+        aba = self._quadro()
+        ttk.Label(aba, text="Os tipos, lado a lado", style="Secao.TLabel").pack(anchor="w")
+        ttk.Label(aba, text="Clique num tipo para ver por que considerá-lo e o cuidado que"
+                            " ele pede.", style="Dica.TLabel").pack(anchor="w", pady=(2, 6))
+        self.tab_tipos = Tabela(aba, [
+            ("nome", "Investimento", 170, "w"),
+            ("protecao", "Proteção", 170, "w"),
+            ("ir", "Imposto de Renda", 140, "w"),
+            ("liquidez", "Liquidez (resgate)", 190, "w"),
+            ("ideal", "Ideal para", 220, "w"),
+        ], altura=5)
+        for chave, info in planejamento.CATEGORIAS.items():
+            self.tab_tipos.inserir((info["nome"], info["protecao"], info["ir"],
+                                    info["liquidez"], info["ideal"]), iid=chave)
+        self.tab_tipos.finalizar()
+        self.tab_tipos.pack(fill="x")
+        self.tab_tipos.tree.bind("<<TreeviewSelect>>", lambda _e: self._explicar_tipo(),
+                                 add="+")
+        self.lbl_tipo = tk.Label(aba, bg=CORES["fundo"], fg=CORES["texto"], font=(FONTE, 10),
+                                 anchor="w", justify="left", wraplength=1050)
+        self.lbl_tipo.pack(anchor="w", pady=(6, 12))
+
+        ttk.Label(aba, text="Simulação com base no que você ganha",
+                  style="Secao.TLabel").pack(anchor="w")
+        self.lbl_renda = ttk.Label(aba, style="Dica.TLabel", justify="left", wraplength=1050)
+        self.lbl_renda.pack(anchor="w", pady=(2, 6))
+        linha = ttk.Frame(aba)
+        linha.pack(fill="x")
+        self.var_pct_investir = self._campo_livre(linha, "% do que entra para investir",
+                                                  self._pct_investir_salvo(), 6)
+        self.var_anos_tipos = self._campo_livre(
+            linha, "Prazo (anos)", db.get_config("plano_tipos_anos", "5") or "5", 6)
+        self.var_dist = {}
+        for chave, info in planejamento.CATEGORIAS.items():
+            salvo = db.get_config(f"plano_dist_{chave}", "20") or "20"
+            self.var_dist[chave] = self._campo_livre(linha, f"{info['nome']} (%)", salvo, 6)
+        ttk.Button(linha, text="Simular", style="Primario.TButton",
+                   command=self.simular_tipos).pack(side="left", pady=(18, 0))
+        self.tab_dist = Tabela(aba, [
+            ("tipo", "Tipo", 160, "w"),
+            ("pct", "%", 60, "e"),
+            ("aporte", "Por mês", 100, "e"),
+            ("rende", "Como rende", 250, "w"),
+            ("liquidez", "Quando dá para tirar", 190, "w"),
+            ("liquido", "Fica com", 120, "e"),
+            ("hoje", "Em dinheiro de hoje", 140, "e"),
+        ], altura=5)
+        self.tab_dist.definir_texto_vazio("Clique em Simular.")
+        self.tab_dist.pack(fill="x", pady=(10, 6))
+        self.lbl_dist = tk.Label(aba, bg=CORES["fundo"], fg=CORES["texto"],
+                                 font=(FONTE, 12, "bold"), anchor="w", justify="left",
+                                 wraplength=1050)
+        self.lbl_dist.pack(anchor="w")
+        self._explicar_tipo("tesouro_selic")
+        return aba
+
+    def _campo_livre(self, pai, rotulo: str, valor: str, largura: int = 10):
+        quadro = ttk.Frame(pai)
+        quadro.pack(side="left", padx=(0, 12))
+        ttk.Label(quadro, text=rotulo, style="Campo.TLabel").pack(anchor="w")
+        var = tk.StringVar(value=valor)
+        ttk.Entry(quadro, textvariable=var, width=largura).pack(anchor="w", pady=(4, 0))
+        return var
+
+    @staticmethod
+    def _pct_investir_salvo() -> str:
+        salvo = db.get_config("plano_pct_investir", "")
+        return salvo or f"{services.percentual_de_poupanca():g}"
+
+    def _explicar_tipo(self, chave: str | None = None) -> None:
+        chave = chave or self.tab_tipos.selecionado() or "tesouro_selic"
+        info = planejamento.CATEGORIAS[chave]
+        self.lbl_tipo.configure(
+            text=f"{info['nome']} — por que considerar: {info['por_que']}\n"
+                 f"Cuidado: {info['cuidado']}")
+
+    def simular_tipos(self, salvar: bool = True) -> None:
+        dados = mercado.guardado()
+        renda = planejamento.renda_para_investir()
+        try:
+            pct = self._numero(self.var_pct_investir, "% para investir")
+            anos = self._numero(self.var_anos_tipos, "Prazo")
+            distribuicao = {c: self._numero(v, planejamento.CATEGORIAS[c]["nome"])
+                            for c, v in self.var_dist.items()}
+            if not 0 < pct <= 100:
+                raise services.RegraNegocioError("O % para investir vai de 0 a 100.")
+            if anos <= 0:
+                raise services.RegraNegocioError("O prazo precisa ser maior que zero.")
+            if not dados:
+                raise services.RegraNegocioError("As taxas do dia ainda não chegaram."
+                                                 " Tente de novo em instantes.")
+            aporte = round(renda["renda"] * pct / 100, 2)
+            if aporte <= 0:
+                raise services.RegraNegocioError(
+                    "Ainda não há renda registrada para calcular o aporte. Registre os"
+                    " recebimentos em Salários e Rendas.")
+            resultado = planejamento.simular_distribuicao(
+                dados, aporte, int(round(anos * 12)), distribuicao,
+                planejamento.parametro("plano_cdb_pct_cdi"),
+                planejamento.parametro("plano_lci_pct_cdi"))
+        except services.RegraNegocioError as erro:
+            if salvar:
+                perguntas.avisar(self, "Simulação", str(erro))
+            return
+        if salvar:
+            db.set_config("plano_pct_investir", f"{pct:g}")
+            db.set_config("plano_tipos_anos", f"{anos:g}")
+            for chave, valor in distribuicao.items():
+                db.set_config(f"plano_dist_{chave}", f"{valor:g}")
+        self.lbl_renda.configure(
+            text=f"Renda de referência: {services.moeda(renda['renda'])} por mês"
+                 f"  ·  {pct:g}% para investir = {services.moeda(aporte)} por mês,"
+                 f" por {anos:g} ano(s). Distribua entre os tipos (a soma dá 100%).")
+        self.tab_dist.limpar()
+        for linha in resultado["linhas"]:
+            self.tab_dist.inserir(
+                (linha["nome"], f"{linha['pct']:g}%", services.moeda(linha["aporte"]),
+                 f"{linha['como_rende']} ≈ {linha['taxa']:.2f}% a.a.", linha["liquidez"],
+                 services.moeda(linha["liquido"]), services.moeda(linha["liquido_hoje"])),
+                tags=() if linha["rapido"] else ("quitado",))
+        self.tab_dist.finalizar()
+        self.lbl_dist.configure(
+            text=f"Você aportaria {services.moeda(resultado['aportado'])} e ficaria com"
+                 f" {services.moeda(resultado['liquido'])} (ganho líquido de"
+                 f" {services.moeda(resultado['ganho'])}).\n"
+                 f"Pode tirar rápido: {services.moeda(resultado['pode_tirar_rapido'])}"
+                 f" ({resultado['pct_rapido']:g}%)  ·  Fica para o prazo (carência ou"
+                 f" vencimento): {services.moeda(resultado['fica_para_o_prazo'])}")
+
     def _aba_longo(self) -> ttk.Frame:
         aba = self._quadro()
         linha = ttk.Frame(aba)
@@ -222,6 +353,7 @@ class Investir(ttk.Frame):
                 self.calcular(salvar=False)
             except services.RegraNegocioError:
                 pass
+            self.simular_tipos(salvar=False)
         self._mostrar_mes()
         self._mostrar_longo()
 
